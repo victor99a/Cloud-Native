@@ -54,6 +54,8 @@ crea lo que falta, reutiliza lo que existe y termina con una verificación de pu
    SKIP_CODE=1 bash infra/aws/deploy.sh   # misma cuenta, sesión nueva: solo enciende y verifica (~1 min)
    ```
 3. El script imprime la URL del API Manager, los usuarios y las URLs de Kafka UI / RabbitMQ.
+   Kafka UI corre en el host `messaging` con su propio compose (`docker-compose.kafka-ui.yml`),
+   unido a la red del clúster `pedidos360-messaging-net`.
 
 Qué resuelve solo:
 

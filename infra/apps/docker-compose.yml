@@ -308,19 +308,7 @@ services:
     networks: [pedidos360-net]
     restart: "no"
 
-  # Kafka UI: administración visual de brokers, topics, particiones, offsets, lag y consumidores.
-  kafka-ui:
-    image: provectuslabs/kafka-ui:v0.7.2
-    depends_on:
-      - kafka1
-      - kafka2
-      - kafka3
-    environment:
-      KAFKA_CLUSTERS_0_NAME: pedidos360
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
-    ports:
-      - "8091:8080"
-    networks: [pedidos360-net]
+  # Kafka UI vive en su propio compose: docker-compose.kafka-ui.yml (se une a pedidos360-net).
 
   # ===================== Microservicio productor (pedidos + RabbitMQ + Kafka) =====================
   pedidos-service:
@@ -542,4 +530,6 @@ volumes:
 
 networks:
   pedidos360-net:
+    # Nombre fijo: docker-compose.kafka-ui.yml se une a esta red como "external".
+    name: pedidos360-net
     driver: bridge
