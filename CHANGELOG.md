@@ -1,6 +1,8 @@
 # Changelog — Pedidos360
 
-## Sin publicar
+## v1.4.1 — 2026-12-04
+
+Corrección detectada en la validación en vivo de la rúbrica en AWS (#44).
 
 ### Backend
 - BFF: los errores de cliente de los microservicios se propagan con su código y mensaje (404 no encontrado,
