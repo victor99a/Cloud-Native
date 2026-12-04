@@ -1,6 +1,8 @@
 # Changelog — Pedidos360
 
-## Sin publicar
+## v1.4.0 — 2026-12-04
+
+Cierre de la auditoría de la EFT (#33–#41), desplegado y validado de punta a punta en AWS.
 
 ### Aspectos formales
 - `deploy.sh` ya no trae claves por defecto para los usuarios de Cognito: las genera al azar la primera vez,
