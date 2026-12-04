@@ -392,6 +392,9 @@ EOF
   # Colas quorum: si quedó una cola CLÁSICA con el mismo nombre (despliegue anterior), declararla
   # como quorum falla (PRECONDITION_FAILED). Se espera el clúster de 3 nodos y se eliminan solo
   # las colas clásicas de pedidos360; consumer-service las vuelve a declarar como quorum.
+  # Antes se detiene el consumer-service que esté corriendo: si es la versión anterior, al
+  # reconectarse volvería a declarar las colas como clásicas. El paso de apps lo reconstruye.
+  rssh "$APPS_IP" 'cd ~/pedidos360/infra/aws 2>/dev/null && docker compose -f docker-compose.apps.yml --env-file .env stop consumer-service >/dev/null 2>&1 || true'
   rssh "$MSG_IP" 'bash -s' <<'EOS' || die "RabbitMQ: el clúster de 3 nodos no quedó listo"
 set -e
 cd ~/pedidos360/infra/aws
