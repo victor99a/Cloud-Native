@@ -304,6 +304,8 @@ flowchart LR
     QT -. "NACK sin reencolar" .-> X
     QD -. "NACK sin reencolar" .-> X
     X --> DN & DT & DD
+    DN & DT & DD --> MON["DeadLetterQueueMonitor<br/>log [dlq-monitor]"]
+    MON --> AR["pedidos360.dlq.archivo<br/>revisión (7 días)"]
 
     QN --> CN["NotificationConsumer"]
     QT --> CT["TicketConsumer"]
@@ -322,6 +324,13 @@ los cambios de estado. Cada cola declara `x-dead-letter-exchange = pedidos360.dl
 `x-dead-letter-routing-key` apunta a su propia DLQ. Todos los nombres están centralizados en
 `application.yml` (prefijo `pedidos360.rabbitmq`).
 
+**Monitor de DLQ:** `DeadLetterQueueMonitor` (consumer-service) escucha las 3 DLQ y registra cada
+mensaje muerto en el log (`[dlq-monitor] MENSAJE EN DLQ`) con lo que agrega RabbitMQ en `x-death`:
+cola de origen, motivo (`rejected`, `expired`…), intentos, exchange, routing keys, `correlationId` y
+payload. Luego lo mueve a `pedidos360.dlq.archivo` (*parking lot*, retención 7 días) con encabezados
+`x-dlq-origen`, `x-dlq-cola-original`, `x-dlq-motivo` y `x-dlq-intentos`, donde queda para revisión
+en la consola. Si no puede archivarlo, lo devuelve a su DLQ (no se pierde).
+
 ### 5.3 Ciclo de vida de un mensaje (ACK manual)
 
 ```mermaid
@@ -334,7 +343,8 @@ stateDiagram-v2
     Reintento --> Procesando: se vuelve a entregar (redelivered=true)
     Procesando --> DLQ: falla de nuevo un mensaje ya reentregado<br/>→ basicNack requeue=false
     Confirmado --> [*]
-    DLQ --> [*]: queda para revisión (log + consola)
+    DLQ --> Archivo: DeadLetterQueueMonitor<br/>log [dlq-monitor] + ACK
+    Archivo --> [*]: queda para revisión (pedidos360.dlq.archivo)
 ```
 
 - **Productor confiable:** `publisher-confirm-type: correlated` (el broker confirma cada mensaje con
@@ -675,10 +685,11 @@ en la EC2 correspondiente.
 ### RabbitMQ
 
 1. Clúster: `docker compose exec rabbitmq1 rabbitmq-diagnostics cluster_status` → 2 nodos.
-2. Topología: consola `http://localhost:15672` → *Exchanges* (topic, direct, dlx) y *Queues* (3 + 3 DLQ).
+2. Topología: consola `http://localhost:15672` → *Exchanges* (topic, direct, dlx) y *Queues* (3 + 3 DLQ + `pedidos360.dlq.archivo`).
 3. Flujo: crear un pedido y ver `PROCESADO_OK` en `docker compose logs consumer-service`.
 4. DLQ: en la consola, *Queues → pedidos360.notificaciones.queue → Publish message* con cuerpo vacío
-   → aparece en `pedidos360.notificaciones.dlq` y en el log `IRRECUPERABLE -> DLQ`.
+   → pasa por `pedidos360.notificaciones.dlq` y queda en `pedidos360.dlq.archivo`; en el log se ve
+   `IRRECUPERABLE -> DLQ` (consumidor) y `[dlq-monitor] MENSAJE EN DLQ … motivo=rejected` (monitor).
 5. Admin:
 
 ```bash

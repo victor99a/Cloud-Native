@@ -31,6 +31,8 @@ pedidos360:
     queue-notificaciones-dlq: pedidos360.notificaciones.dlq
     queue-tickets-dlq: pedidos360.tickets.dlq
     queue-documentos-dlq: pedidos360.documentos.dlq
+    # Archivo de revisión: el monitor de DLQ registra cada mensaje muerto y lo deja aquí.
+    queue-dlq-archivo: pedidos360.dlq.archivo
     routing-pedido-creado: pedido.creado
     routing-pedido-todos: "pedido.#"
     routing-pedido-entregado: pedido.estado.entregado

@@ -92,6 +92,19 @@ public class RabbitMQConfig {
         return QueueBuilder.durable(props.queueDocumentosDlq()).build();
     }
 
+    /**
+     * Archivo de revisión de mensajes muertos ("parking lot"). El monitor de DLQ
+     * registra cada mensaje y lo mueve aquí, donde queda visible en la consola para
+     * su análisis. Retención de 7 días y tope de 10.000 mensajes para no crecer sin límite.
+     */
+    @Bean
+    public Queue dlqArchivoQueue() {
+        return QueueBuilder.durable(props.queueDlqArchivo())
+                .ttl(7 * 24 * 60 * 60 * 1000)
+                .maxLength(10_000)
+                .build();
+    }
+
     // ===== Bindings: exchange topic =====
 
     @Bean
