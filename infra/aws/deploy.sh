@@ -81,8 +81,8 @@ allow "IpProtocol=-1,UserIdGroupPairs=[{GroupId=$SG}]"
 allow "IpProtocol=tcp,FromPort=8080,ToPort=8080,IpRanges=[{CidrIp=0.0.0.0/0,Description=apigw-gateway}]"
 allow "IpProtocol=tcp,FromPort=4200,ToPort=4200,IpRanges=[{CidrIp=0.0.0.0/0,Description=apigw-frontend}]"
 for port in 22 8091; do allow "IpProtocol=tcp,FromPort=$port,ToPort=$port,IpRanges=[{CidrIp=$MYIP/32,Description=admin}]"; done
-allow "IpProtocol=tcp,FromPort=15672,ToPort=15673,IpRanges=[{CidrIp=$MYIP/32,Description=admin}]"
-ok "Reglas: 8080/4200 públicas (API Gateway); 22/8091/15672-15673 solo desde $MYIP"
+allow "IpProtocol=tcp,FromPort=15672,ToPort=15674,IpRanges=[{CidrIp=$MYIP/32,Description=admin}]"
+ok "Reglas: 8080/4200 públicas (API Gateway); 22/8091/15672-15674 solo desde $MYIP"
 
 # -----------------------------------------------------------------------------
 log "3/9 Cómputo: EC2 messaging + apps (con IP elástica fija)"
@@ -303,6 +303,27 @@ EOF
   ok "Código y .env distribuidos"
 
   rssh "$MSG_IP" 'cd ~/pedidos360/infra/aws && docker compose -f docker-compose.messaging.yml --env-file .env up -d --remove-orphans >/tmp/up.log 2>&1 || { tail -20 /tmp/up.log; exit 1; }'
+
+  # Colas quorum: si quedó una cola CLÁSICA con el mismo nombre (despliegue anterior), declararla
+  # como quorum falla (PRECONDITION_FAILED). Se espera el clúster de 3 nodos y se eliminan solo
+  # las colas clásicas de pedidos360; consumer-service las vuelve a declarar como quorum.
+  rssh "$MSG_IP" 'bash -s' <<'EOS' || die "RabbitMQ: el clúster de 3 nodos no quedó listo"
+set -e
+cd ~/pedidos360/infra/aws
+rmq() { docker compose -f docker-compose.messaging.yml --env-file .env exec -T "$@" </dev/null; }
+for i in $(seq 1 60); do
+  rmq rabbitmq3 rabbitmqctl -q cluster_status 2>/dev/null | grep -q 'rabbit@rabbitmq1' && break
+  [ "$i" = 60 ] && exit 1
+  sleep 5
+done
+rmq rabbitmq1 rabbitmqctl -q list_queues --no-table-headers name type \
+  | awk '$2 == "classic" && $1 ~ /^pedidos360\./ {print $1}' \
+  | while read -r q; do
+      rmq rabbitmq1 rabbitmqctl -q delete_queue "$q" >/dev/null
+      echo "    - cola clásica eliminada: $q"
+    done
+EOS
+  ok "RabbitMQ: clúster de 3 nodos listo para colas quorum"
   for i in $(seq 1 60); do
     st=$(rssh "$MSG_IP" 'docker inspect -f "{{.State.Status}} {{.State.ExitCode}}" aws-kafka-init-1 2>/dev/null' || true)
     [ "$st" = "exited 0" ] && break
@@ -342,7 +363,7 @@ cat <<EOF
  App (API Manager):  $API_URL
  Usuarios:           admin / $ADMIN_PASSWORD   operador / $OPERADOR_PASSWORD   cliente / $CLIENTE_PASSWORD
  Kafka UI:           http://$MSG_IP:8091
- RabbitMQ UI:        http://$MSG_IP:15672   (nodo 2: :15673)
+ RabbitMQ UI:        http://$MSG_IP:15672   (nodo 2: :15673, nodo 3: :15674)
  SSH:                ssh -i $SSH_KEY ec2-user@$MSG_IP   |   ec2-user@$APPS_IP
  Cognito:            pool $POOL  client $CLIENT
 =====================================================================

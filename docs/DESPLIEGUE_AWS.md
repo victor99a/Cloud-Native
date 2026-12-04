@@ -77,7 +77,7 @@ Para borrar todo: `bash infra/aws/destroy.sh` (pide confirmación).
 | Tenant IDaaS + usuarios | Consola → Cognito → User pools → `pedidos360-tenant` → Users / Groups. |
 | OAuth 2.0 / OIDC + JWT válido | Botón "Iniciar sesión" → Hosted UI de Cognito → vuelta con `?code=` → token en `Authorization: Bearer`. Decodificar en jwt.io. |
 | Backend y frontend desplegados | Consola EC2 (2 instancias running) + `docker compose ps`. |
-| RabbitMQ 2 nodos en clúster | `http://44.213.34.232:15672` → Overview → Nodes (rabbit@rabbitmq1, rabbit@rabbitmq2). |
+| RabbitMQ 3 nodos en clúster | `http://44.213.34.232:15672` → Overview → Nodes (rabbit@rabbitmq1/2/3); Queues → tipo `quorum`. |
 | 3 colas + DLQ, exchanges direct/topic | RabbitMQ UI → Queues / Exchanges. |
 | docker-compose en la nube | `docker compose -f docker-compose.messaging.yml ps` por SSH. |
 | Kafka UI: 2 tópicos 3×3 | `http://44.213.34.232:8091` → Topics. |

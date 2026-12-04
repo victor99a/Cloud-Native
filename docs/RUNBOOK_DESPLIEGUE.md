@@ -74,12 +74,19 @@ docker compose logs consumer-service   # logs del consumidor (ACK/NACK)
 
 ---
 
-## 5. Verificar el clúster RabbitMQ (2 nodos)
+## 5. Verificar el clúster RabbitMQ (3 nodos, colas quorum)
 
 ```bash
 docker compose exec rabbitmq1 rabbitmqctl cluster_status
-# Debe listar rabbit@rabbitmq1 y rabbit@rabbitmq2 (running_nodes: 2)
+# Debe listar rabbit@rabbitmq1, rabbit@rabbitmq2 y rabbit@rabbitmq3 (running_nodes: 3)
+docker compose exec rabbitmq1 rabbitmqctl list_queues name type members
+# Las colas pedidos360.* deben ser "quorum" con los 3 nodos como miembros
 ```
+
+> **Migración desde la versión con colas clásicas:** si los contenedores de RabbitMQ ya existían,
+> recréalos (`docker compose up -d --force-recreate rabbitmq1 rabbitmq2 rabbitmq3`): una cola
+> clásica con el mismo nombre impide declararla como quorum (`PRECONDITION_FAILED`). En AWS,
+> `deploy.sh` elimina automáticamente las colas clásicas de `pedidos360`.
 
 Management UI: `http://localhost:15672` (`guest` / `guest`).
 
