@@ -18,7 +18,7 @@
 #
 # Variables opcionales: PREFIX (pedidos360), AWS_REGION (us-east-1), SSH_KEY,
 # KEY_NAME (vockey), INSTANCE_TYPE (t3.large), DB_INSTANCE_CLASS (db.t3.micro),
-# ADMIN_PASSWORD, OPERADOR_PASSWORD, CLIENTE_PASSWORD.
+# ADMIN_PASSWORD, OPERADOR_PASSWORD, CLIENTE_PASSWORD, CRED_FILE.
 #
 # Claves de los usuarios de Cognito: si no se pasan por variable, se generan al azar
 # la primera vez y se guardan en infra/aws/.env.credenciales (fuera de git, permisos
@@ -38,7 +38,7 @@ DB_ID="$PREFIX-db"
 SKIP_CODE=${SKIP_CODE:-0}
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-CRED_FILE="$ROOT/infra/aws/.env.credenciales"
+CRED_FILE=${CRED_FILE:-"$ROOT/infra/aws/.env.credenciales"}   # ruta alternativa: CRED_FILE=...
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
