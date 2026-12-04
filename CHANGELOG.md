@@ -2,6 +2,10 @@
 
 ## Sin publicar
 
+### Seguridad
+- `admin-service` y `kafka-admin-service` validan el JWT del IDaaS (firma, issuer, audience, solo access tokens)
+  y exigen rol `ADMIN` en toda su API: 401 sin token, 403 con otro rol. Solo `/actuator/health` es público.
+
 ### Mensajería
 - **Kafka UI** pasa a su propio docker-compose (`docker-compose.kafka-ui.yml`, local y AWS), unido como red
   externa al clúster de 3 ZK + 3 brokers; `deploy.sh` la levanta en el host messaging.
