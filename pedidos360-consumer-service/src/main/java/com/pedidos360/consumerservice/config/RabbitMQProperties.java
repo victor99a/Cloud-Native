@@ -18,6 +18,7 @@ public record RabbitMQProperties(
         String queueNotificacionesDlq,
         String queueTicketsDlq,
         String queueDocumentosDlq,
+        String queueDlqArchivo,
         String routingPedidoCreado,
         String routingPedidoTodos,
         String routingPedidoEntregado
