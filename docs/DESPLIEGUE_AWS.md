@@ -13,7 +13,7 @@ Navegador ──HTTPS──► Amazon Cognito (User Pool "pedidos360-tenant")   
 
 EC2 "pedidos360-apps"      (t3.large) : 8 microservicios Spring Boot + frontend
 Amazon RDS "pedidos360-db" (db.t3.micro): PostgreSQL 16 administrado, privado, cifrado, TLS  ◄── BD cloud
-EC2 "pedidos360-messaging" (t3.large) : 3 Zookeeper + 3 brokers Kafka + Kafka UI + RabbitMQ (2 nodos)
+EC2 "pedidos360-messaging" (t3.large) : 3 Zookeeper + 3 brokers Kafka + Kafka UI + RabbitMQ (3 nodos, colas quorum)
 ```
 
 > El Learner Lab limita las instancias a `t3.large` (8 GB), por eso la plataforma se divide en

@@ -392,7 +392,7 @@ EOS
     [ "${st%% *}" = "exited" ] && die "kafka-init falló: $(rssh "$MSG_IP" 'docker logs --tail 10 aws-kafka-init-1')"
     sleep 5
   done
-  ok "Kafka (3 ZK + 3 brokers), tópicos 3x3 y RabbitMQ (2 nodos) arriba"
+  ok "Kafka (3 ZK + 3 brokers), tópicos 3x3 y RabbitMQ (3 nodos) arriba"
 
   # Kafka UI: compose propio, unido a la red del clúster (pedidos360-messaging-net).
   rssh "$MSG_IP" 'cd ~/pedidos360/infra/aws && docker compose -f docker-compose.kafka-ui.yml up -d --remove-orphans >/tmp/up-ui.log 2>&1 || { tail -20 /tmp/up-ui.log; exit 1; }'

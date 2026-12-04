@@ -2,7 +2,7 @@
 
 > Guía paso a paso para levantar todo el sistema en **local**, sin nube.
 > Stack: Angular 18 + API Gateway (Spring Cloud Gateway) + 5 microservicios Spring Boot
-> 3.3 (Java 21) + RabbitMQ (clúster 2 nodos) + Keycloak + PostgreSQL.
+> 3.3 (Java 21) + RabbitMQ (clúster 3 nodos, colas quorum) + Keycloak + PostgreSQL.
 
 ---
 

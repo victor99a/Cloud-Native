@@ -100,7 +100,7 @@ Cloud-Native/
 │   ├── apps/                       docker-compose local (todo el stack) + scripts Kafka/RabbitMQ
 │   │   ├── docker-compose.kafka-ui.yml  Kafka UI (compose propio, se une a pedidos360-net)
 │   │   ├── kafka/create-topics.sh  creación idempotente de tópicos (contenedor kafka-init)
-│   │   └── rabbitmq/               configuración del clúster de 2 nodos
+│   │   └── rabbitmq/               configuración del clúster de 3 nodos
 │   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2 + Kafka UI
 │   └── keycloak/realm-export.json  realm local (usuarios, roles, cliente SPA)
 ├── docs/                           guías, despliegue, arquitectura Kafka, diagramas
