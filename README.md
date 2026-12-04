@@ -674,14 +674,20 @@ Kafka UI es un proyecto Compose aparte (`pedidos360-kafka-ui`) que se une a la r
 Abrir `http://localhost:4200` e iniciar sesión con un usuario de
 [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) (Keycloak importa el realm al arrancar).
 
-**Pruebas** (68 pruebas automatizadas en los 8 servicios):
+**Pruebas** (96 pruebas de backend en los 8 servicios + 17 del frontend):
 
 ```bash
 for s in pedidos360-*-service pedidos360-bff pedidos360-gateway; do
   mvn -q -f "$s/pom.xml" clean verify || echo "FALLÓ: $s"
 done
-cd pedidos360-frontend && npm ci && npx ng build --configuration production
+cd pedidos360-frontend && npm ci && npm run test:ci && npx ng build --configuration production
 ```
+
+- **Backend:** servicios y controladores con MockMvc (incluye 400/404/409), migraciones Flyway sobre H2 en
+  modo PostgreSQL, seguridad JWT (401/403/rol, rechazo de ID tokens), mensajería (DLQ, colas quorum) y Kafka.
+- **Frontend** (Karma + Jasmine, Chrome headless): el interceptor adjunta el JWT solo hacia la API, los guards
+  por sesión y por rol, la lectura de roles de Cognito y Keycloak, el inicio del flujo PKCE y los mensajes
+  de error HTTP. `npm test` los deja en modo interactivo.
 
 ---
 

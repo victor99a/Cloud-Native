@@ -2,6 +2,16 @@
 
 ## Sin publicar
 
+### Calidad
+- Frontend: pruebas unitarias con Karma + Jasmine (`npm test`, `npm run test:ci`): interceptor JWT, guards,
+  roles de Cognito/Keycloak, flujo PKCE y manejo de errores HTTP (17 specs).
+- Backend: `ProductoControllerTest` y `PedidoControllerTest` cubren las rutas de error de la API (96 pruebas en total).
+- Corregido: un SKU duplicado (o eliminar un producto usado en pedidos) respondía **500**; ahora **409**.
+  Un JSON mal formado o un estado desconocido respondía 500; ahora **400**.
+- Corregido: la API aceptaba descripciones de hasta 500 caracteres pero la columna era `VARCHAR(255)`
+  (migración `V3` de productos-service).
+- Limpieza: se eliminan `material.module.ts` (vacío y sin uso) y los `.gitkeep` de carpetas sin contenido.
+
 ### Seguridad
 - `admin-service` y `kafka-admin-service` validan el JWT del IDaaS (firma, issuer, audience, solo access tokens)
   y exigen rol `ADMIN` en toda su API: 401 sin token, 403 con otro rol. Solo `/actuator/health` es público.
