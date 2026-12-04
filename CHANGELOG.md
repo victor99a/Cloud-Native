@@ -13,7 +13,10 @@
 
 ### Calidad
 - Frontend: pruebas unitarias con Karma + Jasmine (`npm test`, `npm run test:ci`): interceptor JWT, guards,
-  roles de Cognito/Keycloak, flujo PKCE y manejo de errores HTTP (17 specs).
+  roles de Cognito/Keycloak, flujo PKCE, manejo de errores HTTP y refresco de Analítica (24 specs).
+- Corregido: al cerrar sesión desde Analítica aparecía por 1-2 s "No se pudieron cargar las métricas" (el
+  refresco cada 3 s consultaba sin token durante la redirección). Ahora no consulta sin sesión, y un refresco
+  silencioso fallido conserva los datos en pantalla en lugar de reemplazarlos por el error.
 - Backend: `ProductoControllerTest` y `PedidoControllerTest` cubren las rutas de error de la API (96 pruebas en total).
 - Corregido: un SKU duplicado (o eliminar un producto usado en pedidos) respondía **500**; ahora **409**.
   Un JSON mal formado o un estado desconocido respondía 500; ahora **400**.

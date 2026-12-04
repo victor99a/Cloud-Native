@@ -19,7 +19,10 @@ export class AnaliticaStoreService {
   /**
    * Carga el resumen de métricas.
    * @param silencioso si es true (refresco automático) no muestra el loader,
-   *                   para que la vista se actualice sin parpadeos.
+   *                   para que la vista se actualice sin parpadeos. Si un refresco
+   *                   silencioso falla y ya hay métricas en pantalla, se conservan
+   *                   (un corte puntual no reemplaza los datos por un error); el
+   *                   próximo refresco exitoso actualiza la hora de sincronización.
    */
   cargar(silencioso = false): void {
     if (!silencioso) {
@@ -33,8 +36,11 @@ export class AnaliticaStoreService {
         this._isLoading.set(false);
       },
       error: () => {
-        this._error.set('No se pudieron cargar las métricas de analítica.');
         this._isLoading.set(false);
+        if (silencioso && this._ultimaSincronizacion() !== null) {
+          return;
+        }
+        this._error.set('No se pudieron cargar las métricas de analítica.');
       },
     });
   }
