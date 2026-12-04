@@ -1,5 +1,12 @@
 # Changelog — Pedidos360
 
+## Sin publicar
+
+### Documentación
+- `docs/EVIDENCIA_EFT.md`: evidencia de los 12 indicadores de la rúbrica validados en AWS (0 fallas), con 16 capturas
+  en `docs/evidencia/` y la salida de la validación sin identificadores de AWS. Los 7 videos están adjuntos al release v1.4.1.
+- README: sección final "Evidencia de la EFT".
+
 ## v1.4.1 — 2026-12-04
 
 Corrección detectada en la validación en vivo de la rúbrica en AWS (#44).

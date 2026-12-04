@@ -29,6 +29,7 @@ Proyecto académico **DSY1107 — Duoc UC** (EP5: encargo de código · EP6: pre
 8. [💻 Ejecución local y pruebas](#8--ejecución-local-y-pruebas)
 9. [🔎 Verificación en vivo (checklists)](#9--verificación-en-vivo-checklists)
 10. [📖 Documentación y glosario](#10--documentación-y-glosario)
+11. [✅ Evidencia de la EFT](#11--evidencia-de-la-eft)
 
 ---
 
@@ -768,6 +769,7 @@ curl -H "$AUTH" -X DELETE http://localhost:8087/api/v1/kafka/topics/demo.topic
 
 | Documento | Contenido |
 |-----------|-----------|
+| [`docs/EVIDENCIA_EFT.md`](docs/EVIDENCIA_EFT.md) | Evidencia de la EFT: resultado por indicador, capturas y videos en AWS |
 | [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) | Usuarios de prueba de la app y permisos |
 | [`docs/DESPLIEGUE_AWS.md`](docs/DESPLIEGUE_AWS.md) | Despliegue en AWS y guion de demo |
 | [`docs/ARQUITECTURA_KAFKA.md`](docs/ARQUITECTURA_KAFKA.md) | Kafka en detalle: tolerancia a fallos, paralelismo, errores |
@@ -794,3 +796,38 @@ curl -H "$AUTH" -X DELETE http://localhost:8087/api/v1/kafka/topics/demo.topic
 
 **Ramas:** `feature/*` / `fix/*` → `develop` → `main` vía Pull Request; versiones con tag `vX.Y.Z`
 (ver [`CONTRIBUTING.md`](CONTRIBUTING.md)).
+
+---
+
+## 11. ✅ Evidencia de la EFT
+
+Pedidos360 **v1.4.1** se desplegó en AWS y se validó contra los **12 indicadores de la rúbrica**, con **0 fallas**.
+El detalle por indicador, con lo probado, el resultado y dónde está en el código, está en
+[`docs/EVIDENCIA_EFT.md`](docs/EVIDENCIA_EFT.md).
+
+| Indicador | Peso | Resultado en AWS |
+|---|---|---|
+| Backend completo y sin errores | 11 % | ✅ 101 pruebas en verde; errores 404/409/400 correctos |
+| Frontend completo y sin errores | 9 % | ✅ Build de producción OK, 24 pruebas, todas las vistas (también responsive) |
+| Frontend + IDaaS | 6 % | ✅ Login OIDC + PKCE con Amazon Cognito; 3 usuarios del tenant |
+| Backend + IDaaS (JWT) | 6 % | ✅ 401 sin token, con token alterado o con ID token · 403 por rol · 403 sin API Manager |
+| Base de datos cloud | 6 % | ✅ CRUD completo sobre Amazon RDS PostgreSQL (Flyway, TLS) |
+| Clúster RabbitMQ (docker-compose) | 8 % | ✅ 3 nodos; tolera la caída de uno |
+| Colas: producción y consumo | 12 % | ✅ Pedido procesado en notificaciones, tickets y documentos |
+| DLQ con registro en logs | 6 % | ✅ Mensaje rechazado → DLQ → log del monitor → archivo con `x-death` |
+| Administrador de RabbitMQ | 6 % | ✅ Crea y elimina colas, exchanges y bindings (401/403 sin permiso) |
+| Kafka 3 ZooKeeper + 3 brokers | 15 % | ✅ 1 líder + 2 seguidores; 3 brokers con todas las réplicas en sincronía |
+| Tópicos: producción y consumo | 10 % | ✅ Evento publicado y consumido; 4 grupos de consumidores |
+| Administrador de Kafka | 5 % | ✅ Crea, modifica, amplía particiones y elimina tópicos |
+
+| | |
+|---|---|
+| 📸 **Capturas** (16) | [`docs/evidencia/`](docs/evidencia/): login con Cognito, CRUD en RDS, clúster RabbitMQ con un nodo caído, DLQ, Kafka UI |
+| 🎬 **Videos** (7, de 30 a 56 s) | Adjuntos al [release v1.4.1](https://github.com/victor99a/Cloud-Native/releases/tag/v1.4.1) |
+| 📄 **Salida de la validación** | [`docs/evidencia/validacion-rubrica-aws.txt`](docs/evidencia/validacion-rubrica-aws.txt) |
+
+<p align="center">
+  <img src="docs/evidencia/01_login_cognito_oidc.jpg" width="32%" alt="Login con Cognito">
+  <img src="docs/evidencia/09_rabbitmq_nodo_caido.jpg" width="32%" alt="RabbitMQ con un nodo caído">
+  <img src="docs/evidencia/14_kafka_ui_3_brokers.jpg" width="32%" alt="Kafka UI con 3 brokers">
+</p>

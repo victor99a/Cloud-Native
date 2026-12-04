@@ -1,0 +1,121 @@
+# Validación en vivo de la rúbrica EFT DSY1107 en AWS (Learner Lab) — 2026-12-04
+# Código: v1.4.1 (develop v1.4.0 + corrección del BFF, PR #44). Salida real de validar los 12 indicadores;
+# se reemplazaron por <...> los identificadores de AWS (user pool, client, endpoint de RDS, IPs).
+
+
+suite: pedidos360-admin-service exit=0 tests=10 fallos=0
+suite: pedidos360-analytics-service exit=0 tests=15 fallos=0
+suite: pedidos360-bff exit=0 tests=19 fallos=0 (14 + 5 de la corrección #44)
+suite: pedidos360-consumer-service exit=0 tests=16 fallos=0
+suite: pedidos360-gateway exit=0 tests=11 fallos=0
+suite: pedidos360-kafka-admin-service exit=0 tests=12 fallos=0
+suite: pedidos360-pedidos-service exit=0 tests=10 fallos=0
+suite: pedidos360-productos-service exit=0 tests=8 fallos=0
+suite: frontend tests: TOTAL: 24 SUCCESS
+suite: frontend build prod: Application bundle generation complete. [5.682 seconds]
+suite BFF con la corrección: 19 tests, 0 fallos
+
+### 3. Frontend + IDaaS (login OIDC, PKCE, JWT en llamadas)
+  [OK]   GET / (SPA vía API Manager) -> 200
+  config.json: {"apiGatewayUrl":"","auth":{"issuer":"https://cognito-idp.us-east-1.amazonaws.com/<user-pool-id>","clientId":"<client-id>","scope":"openidpr
+  [OK]   issuer = tenant de Cognito
+  [OK]   IDaaS publica PKCE S256 (code_challenge_methods_supported)
+  [OK]   usuario del tenant 'admin' obtiene access token
+  [OK]   usuario del tenant 'operador' obtiene access token
+  [OK]   usuario del tenant 'cliente' obtiene access token
+
+### 4. Backend + IDaaS (validación del JWT y control de acceso)
+  [OK]   sin token -> 401
+  [OK]   token con el payload manipulado -> 401
+  [OK]   ID token (no es access token) -> 401
+  [OK]   cliente GET /api/pedidos -> 200
+  [OK]   cliente PATCH estado (rol insuficiente) -> 403
+  [OK]   cliente POST /api/productos (rol insuficiente) -> 403
+  [OK]   GET producto inexistente (error del microservicio propagado) -> 404
+  [OK]   directo a la EC2 :8080 (sin pasar por API Manager) -> 403
+
+### 5. Base de datos cloud (Amazon RDS) — CRUD vía API
+  RDS: postgres	16.16	available	False	True	pedidos360-db.<id>.us-east-1.rds.amazonaws.com
+  [OK]   CREATE producto id=9
+  [OK]   READ producto -> 200
+  [OK]   UPDATE producto -> 200
+  [OK]   DELETE producto -> 204
+  [OK]   READ tras DELETE -> 404
+  Flyway: [pedidos-productos-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 3 migrations (execution time 00:00.521
+  Flyway: [pedidos-productos-service] [           main] o.f.core.internal.command.DbMigrate      : Schema "public" is up to date. No migration necessary.
+
+### 6. Clúster RabbitMQ (docker-compose en la nube)
+  rabbitmq1 Up About an hour (healthy)
+  rabbitmq2 Up 2 hours (healthy)
+  rabbitmq3 Up 2 hours (healthy)
+  nodos en ejecución: 3 ['rabbit@rabbitmq2', 'rabbit@rabbitmq3', 'rabbit@rabbitmq1']
+
+### 7. Microservicios producen y consumen en colas RabbitMQ
+  pedidos360.documentos.dlq	quorum	1	0
+  pedidos360.notificaciones.dlq	quorum	1	0
+  pedidos360.tickets.queue	quorum	1	0
+  pedidos360.documentos.queue	quorum	1	0
+  pedidos360.dlq.archivo	quorum	0	0
+  pedidos360.notificaciones.queue	quorum	1	0
+  pedidos360.tickets.dlq	quorum	1	0
+  [OK]   pedido PED-000005 creado (productor: pedidos-service)
+  [OK]     PED-000005 -> CONFIRMADO -> 200
+  [OK]     PED-000005 -> EN_PREPARACION -> 200
+  [OK]     PED-000005 -> ENVIADO -> 200
+  [OK]     PED-000005 -> ENTREGADO -> 200
+  [OK]   consumer-service [notificaciones] RECIBIDO -> PROCESADO_OK
+  [OK]   consumer-service [tickets] RECIBIDO -> PROCESADO_OK
+  [OK]   consumer-service [documentos] RECIBIDO -> PROCESADO_OK
+
+### 8. DLQ: mensajes no entregados se registran en logs
+  publish (payload vacío): {"routed":true}  consumidor: [pedidos360-consumer-service] [ntContainer#3-1] c.p.c.messaging.RechazoMensaje           : [tickets] IRRECUPERABLE -> DLQ deliveryTag=2 error=payload vacío
+  monitor:    [pedidos360-consumer-service] [ntContainer#0-1] c.p.c.deadletter.DeadLetterQueueMonitor  : [dlq-monitor] MENSAJE EN DLQ dlq=pedidos360.tickets.dlq colaOriginal=pedidos360.tickets.queue motivo=rejected intentos=1 exchange=pedidos360.direct routingKeys=[pedido.c
+  [OK]   DeadLetterQueueMonitor registró el mensaje (correlationId=val-172012)
+  pedidos360.documentos.dlq	0
+  pedidos360.notificaciones.dlq	0
+  pedidos360.dlq.archivo	1
+  pedidos360.tickets.dlq	0
+
+### 9. Microservicio administrador de RabbitMQ (admin-service)
+  [OK]   sin token -> 401
+  [OK]   rol cliente -> 403
+  [OK]   crear cola val.q.172012 -> 201
+  [OK]   crear exchange val.x.172012 -> 201
+  [OK]   crear binding -> 201
+  en RabbitMQ: val.x.172012	val.q.172012	val.#
+  [OK]   eliminar binding -> 200
+  [OK]   eliminar cola -> 204
+  [OK]   eliminar exchange -> 204
+  [OK]   la cola ya no existe en RabbitMQ
+
+### 10. Kafka: 3 nodos ZooKeeper + 3 brokers (docker-compose)
+  kafka1 Up 2 hours (healthy)
+  kafka2 Up 2 hours (healthy)
+  kafka3 Up 2 hours (healthy)
+  zookeeper1 Up 2 hours (healthy)
+  zookeeper2 Up 2 hours (healthy)
+  zookeeper3 Up 2 hours (healthy)
+  zookeeper1: Mode: follower
+  zookeeper2: Mode: follower
+  zookeeper3: Mode: leader
+  cluster: {"clusterId":"<id>","controllerId":1,"brokers":[{"id":1,"host":"<IP_MSG_privada>","port":9092,"rack":null},{"id":2,"host":"<IP_MSG_privada>","port":9093,"rack":null},{"id":3,"host":"<IP_MSG_privada>","port":9094,"rack":null}]}
+
+### 11. Microservicios producen y consumen en tópicos Kafka
+  productor: [pedidos-pedidos-service] [vice-producer-1] c.p.p.m.PedidoEventKafkaProducer         : [kafka-producer] publicado pedido=PED-000005 tipo=PEDIDO_CREADO estado=PENDIENTE eventId=0771a2ea-9562-479c-b47a-
+  consumidor: [pedidos360-consumer-service] [ntainer#0-1-C-1] c.p.c.s.consumer.PedidoAlertasConsumer   : [alertas] recibido key=PED-000005 particion=1 offset=14 estado=PENDIENTE total=219990.00
+  [OK]   evento de PED-000005 consumido desde Kafka
+  consumer groups: ["pedidos360-alertas-group","pedidos360-analytics-group","pedidos360-dlt-monitor-group","pedidos360-reporting-group"]
+
+### 12. Microservicio administrador de Kafka (kafka-admin-service)
+  [OK]   sin token -> 401
+  [OK]   crear tópico val.t.172012 (3 particiones x 3 réplicas) -> 201
+  [OK]   modificar configuración (retention.ms) -> 200
+  [OK]   aumentar particiones a 6 -> 200
+  detalle: "name":"val.t.172012" "partitions":6 "retention.ms":"3600000"
+  [OK]   eliminar tópico -> 204
+
+### Kafka UI (docker-compose propio)
+  health: 200
+"name":"pedidos360-aws" "status":"online" "brokerCount":3 "onlinePartitionCount":62 "topicCount":5
+
+=== RESULTADO: 0 fallas ===
