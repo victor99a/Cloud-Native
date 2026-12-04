@@ -3,6 +3,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { NavbarComponent } from '../../../shared/components/navbar/navbar.component';
 import { LoaderComponent } from '../../../shared/components/loader/loader.component';
 import { AnaliticaStoreService } from '../services/analitica-store.service';
+import { AuthService } from '../../../core/auth/auth.service';
 import { estadoLabel } from '../../pedidos/models/pedido.model';
 
 @Component({
@@ -200,6 +201,7 @@ export class AnaliticaDashboardComponent implements OnInit, OnDestroy {
   private static readonly REFRESCO_MS = 3000;
 
   readonly store = inject(AnaliticaStoreService);
+  private readonly auth = inject(AuthService);
   readonly enVivo = signal(true);
   private intervalo: ReturnType<typeof setInterval> | null = null;
 
@@ -225,7 +227,13 @@ export class AnaliticaDashboardComponent implements OnInit, OnDestroy {
 
   private iniciarRefresco(): void {
     this.detenerRefresco();
-    this.intervalo = setInterval(() => this.store.cargar(true), AnaliticaDashboardComponent.REFRESCO_MS);
+    // Sin sesión (p. ej. durante la redirección de "Cerrar sesión") no se consulta: la
+    // petición saldría sin token y el 401 mostraría un error justo al salir.
+    this.intervalo = setInterval(() => {
+      if (this.auth.isAuthenticated()) {
+        this.store.cargar(true);
+      }
+    }, AnaliticaDashboardComponent.REFRESCO_MS);
   }
 
   private detenerRefresco(): void {
