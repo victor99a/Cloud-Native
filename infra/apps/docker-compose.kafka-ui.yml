@@ -1,0 +1,39 @@
+# =============================================================================
+# Kafka UI (local) — consola web para administrar el clúster Kafka:
+# brokers, tópicos (crear, configurar, borrar), particiones, mensajes, consumer
+# groups y lag.
+#
+# Es un proyecto Compose independiente que se une a la red del stack principal
+# (pedidos360-net), así que primero debe estar arriba el clúster:
+#
+#   docker compose up -d --build                              # stack (3 ZK + 3 brokers + ...)
+#   docker compose -f docker-compose.kafka-ui.yml up -d       # Kafka UI -> http://localhost:8091
+#   docker compose -f docker-compose.kafka-ui.yml down        # la detiene sin tocar el clúster
+# =============================================================================
+name: pedidos360-kafka-ui
+
+services:
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    environment:
+      KAFKA_CLUSTERS_0_NAME: pedidos360
+      # Listener interno (PLAINTEXT) de los 3 brokers, resuelto por la red compartida.
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
+      # Habilita la administración (crear/editar/borrar tópicos) desde la consola.
+      KAFKA_CLUSTERS_0_READONLY: "false"
+      JAVA_OPTS: "-Xmx256m"
+    ports:
+      - "8091:8080"
+    networks: [pedidos360-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+networks:
+  pedidos360-net:
+    external: true
+    name: pedidos360-net
