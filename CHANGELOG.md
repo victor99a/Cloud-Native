@@ -1,5 +1,15 @@
 # Changelog — Pedidos360
 
+## v1.4.1 — 2026-12-04
+
+Corrección detectada en la validación en vivo de la rúbrica en AWS (#44).
+
+### Backend
+- BFF: los errores de cliente de los microservicios se propagan con su código y mensaje (404 no encontrado,
+  409 SKU duplicado, 400 validación). Antes el BFF respondía **500** en todos esos casos, por ejemplo al pedir
+  un producto o pedido inexistente vía API Manager. Un error interno del microservicio responde 502 y un
+  servicio caído, 503 (101 pruebas de backend).
+
 ## v1.4.0 — 2026-12-04
 
 Cierre de la auditoría de la EFT (#33–#41), desplegado y validado de punta a punta en AWS.
