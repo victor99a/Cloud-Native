@@ -19,6 +19,10 @@
 # Variables opcionales: PREFIX (pedidos360), AWS_REGION (us-east-1), SSH_KEY,
 # KEY_NAME (vockey), INSTANCE_TYPE (t3.large), DB_INSTANCE_CLASS (db.t3.micro),
 # ADMIN_PASSWORD, OPERADOR_PASSWORD, CLIENTE_PASSWORD.
+#
+# Claves de los usuarios de Cognito: si no se pasan por variable, se generan al azar
+# la primera vez y se guardan en infra/aws/.env.credenciales (fuera de git, permisos
+# 600); los despliegues siguientes las reutilizan. El repositorio no contiene claves.
 # =============================================================================
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 AWS_PAGER=""   # Git Bash: no convertir rutas como /dev/xvda
@@ -31,12 +35,10 @@ SSH_KEY=${SSH_KEY:-$HOME/.ssh/labsuser.pem}
 INSTANCE_TYPE=${INSTANCE_TYPE:-t3.large}
 DB_INSTANCE_CLASS=${DB_INSTANCE_CLASS:-db.t3.micro}
 DB_ID="$PREFIX-db"
-ADMIN_PASSWORD=${ADMIN_PASSWORD:-Pedidos360Admin}
-OPERADOR_PASSWORD=${OPERADOR_PASSWORD:-Pedidos360Oper}
-CLIENTE_PASSWORD=${CLIENTE_PASSWORD:-Pedidos360Clie}
 SKIP_CODE=${SKIP_CODE:-0}
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+CRED_FILE="$ROOT/infra/aws/.env.credenciales"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -56,6 +58,8 @@ die()  { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*"; exit 1; }
 winpath() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 none() { [ -z "$1" ] || [ "$1" = "None" ] || [ "$1" = "null" ]; }
 rnd() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20; }
+# Clave que cumple la política del User Pool (mayúscula, minúscula y número; 23 caracteres).
+user_password() { echo "$(rnd)Aa1"; }
 rds_status() { aws rds describe-db-instances --db-instance-identifier "$DB_ID" \
   --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null || echo none; }
 
@@ -232,6 +236,13 @@ else
   aws cognito-idp update-user-pool-client --user-pool-id "$POOL" --client-id "$CLIENT" --client-name "$PREFIX-spa" \
     "${CLIENT_ARGS[@]}" >/dev/null
 fi
+# Claves: variable de entorno > .env.credenciales local > nueva al azar (y se guarda).
+cred() { [ -f "$CRED_FILE" ] && grep -E "^$1=" "$CRED_FILE" | head -1 | cut -d= -f2- || true; }
+ADMIN_PASSWORD=${ADMIN_PASSWORD:-$(cred ADMIN_PASSWORD)};       ADMIN_PASSWORD=${ADMIN_PASSWORD:-$(user_password)}
+OPERADOR_PASSWORD=${OPERADOR_PASSWORD:-$(cred OPERADOR_PASSWORD)}; OPERADOR_PASSWORD=${OPERADOR_PASSWORD:-$(user_password)}
+CLIENTE_PASSWORD=${CLIENTE_PASSWORD:-$(cred CLIENTE_PASSWORD)};   CLIENTE_PASSWORD=${CLIENTE_PASSWORD:-$(user_password)}
+( umask 077; printf 'ADMIN_PASSWORD=%s\nOPERADOR_PASSWORD=%s\nCLIENTE_PASSWORD=%s\n' \
+    "$ADMIN_PASSWORD" "$OPERADOR_PASSWORD" "$CLIENTE_PASSWORD" > "$CRED_FILE" )
 for g in ADMIN OPERADOR CLIENTE; do aws cognito-idp create-group --user-pool-id "$POOL" --group-name "$g" >/dev/null 2>&1 || true; done
 ensure_user() {  # usuario nombre grupo clave
   aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$1" --message-action SUPPRESS \
@@ -350,7 +361,7 @@ COGNITO_DOMAIN_URL=$COGNITO_DOMAIN_URL
 ORIGIN_SECRET=$ORIGIN_SECRET
 EOF
   (cd "$ROOT" && tar --exclude=node_modules --exclude=target --exclude=dist --exclude=.git --exclude=.omo \
-     --exclude=.angular --exclude='*.env' --exclude=.env --warning=no-file-changed -czf "$WORK/code.tgz" .) \
+     --exclude=.angular --exclude='*.env' --exclude=.env --exclude=.env.credenciales --warning=no-file-changed -czf "$WORK/code.tgz" .) \
     || [ $? -eq 1 ]   # 1 = algún archivo cambió mientras se empaquetaba (no es fatal)
   for host in "$MSG_IP" "$APPS_IP"; do
     rscp "$WORK/code.tgz" "$WORK/.env" "ec2-user@$host:/tmp/"
@@ -435,7 +446,10 @@ cat <<EOF
  Pedidos360 desplegado en la cuenta $ACCOUNT ($REGION)
 ---------------------------------------------------------------------
  App (API Manager):  $API_URL
- Usuarios:           admin / $ADMIN_PASSWORD   operador / $OPERADOR_PASSWORD   cliente / $CLIENTE_PASSWORD
+ Usuarios:           admin / $ADMIN_PASSWORD
+                     operador / $OPERADOR_PASSWORD
+                     cliente / $CLIENTE_PASSWORD
+                     (guardadas en infra/aws/.env.credenciales, fuera de git)
  Kafka UI:           http://$MSG_IP:8091
  RabbitMQ UI:        http://$MSG_IP:15672   (nodo 2: :15673, nodo 3: :15674)
  Base de datos:      Amazon RDS $DB_ID -> $DB_HOST:5432 (privada, TLS)

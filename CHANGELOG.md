@@ -2,6 +2,15 @@
 
 ## Sin publicar
 
+### Aspectos formales
+- `deploy.sh` ya no trae claves por defecto para los usuarios de Cognito: las genera al azar la primera vez,
+  las guarda en `infra/aws/.env.credenciales` (ignorado por git, permisos 600, excluido del paquete que se
+  sube a las EC2) y las reutiliza; se pueden fijar con `ADMIN_PASSWORD`/`OPERADOR_PASSWORD`/`CLIENTE_PASSWORD`.
+- La documentación deja de publicar IDs reales de la cuenta AWS (URL del API Gateway, User Pool, client id,
+  número de cuenta, IPs elásticas) y claves de Cognito: usa marcadores y explica de dónde obtenerlos.
+- `ESTADO_Y_CONTEXTO.md` refleja los 10 pasos actuales de `deploy.sh`; `guia.md` el clúster de 3 nodos;
+  los documentos de EP3/EP4/EP5 se marcan como históricos y remiten al README.
+
 ### Calidad
 - Frontend: pruebas unitarias con Karma + Jasmine (`npm test`, `npm run test:ci`): interceptor JWT, guards,
   roles de Cognito/Keycloak, flujo PKCE y manejo de errores HTTP (17 specs).

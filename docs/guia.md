@@ -2,7 +2,7 @@
 
 Esta guía explica cómo levantar y probar **Pedidos360** de forma 100 % local
 (Keycloak como IDaaS + Spring Cloud Gateway + microservicios Spring Boot +
-Angular + clúster RabbitMQ de 2 nodos) sin depender de Azure AD ni de AWS.
+Angular + clúster RabbitMQ de 3 nodos con colas quorum) sin depender de Azure AD ni de AWS.
 
 ---
 
@@ -129,6 +129,7 @@ Debes ver `(healthy)` en `postgres`, `rabbitmq1`, `rabbitmq2`, `keycloak` y
 | **Keycloak admin console** | http://localhost:8090 | `admin` / `admin` |
 | **RabbitMQ Management** | http://localhost:15672 | `guest` / `guest` |
 | **RabbitMQ Management (nodo 2)** | http://localhost:15673 | `guest` / `guest` |
+| **RabbitMQ Management (nodo 3)** | http://localhost:15674 | `guest` / `guest` |
 | **PostgreSQL** | localhost:5433 | `postgres` / `postgres` (db `pedidos360`) |
 
 ### Usuarios del realm `pedidos360`
@@ -153,13 +154,13 @@ curl -i http://localhost:8080/api/pedidos
 curl http://localhost:8080/actuator/health
 ```
 
-### 6.2. Clúster RabbitMQ (2 nodos)
+### 6.2. Clúster RabbitMQ (3 nodos)
 
 ```bash
 docker exec infra-apps-rabbitmq1-1 rabbitmqctl cluster_status
 ```
 
-> Debe mostrar **2 nodos** (`rabbit@rabbitmq1` y `rabbit@rabbitmq2`) en
+> Debe mostrar **3 nodos** (`rabbit@rabbitmq1`, `rabbit@rabbitmq2` y `rabbit@rabbitmq3`) en
 > `Running Nodes` y `Disk Nodes`.
 
 ### 6.3. Colas / exchanges / DLQs

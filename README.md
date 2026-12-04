@@ -219,7 +219,7 @@ sequenceDiagram
   "sub": "c4f8…",
   "cognito:groups": ["OPERADOR"],
   "iss": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_XXXX",
-  "client_id": "3co912n6as17utm5q0a07upsrl",
+  "client_id": "<client-id de pedidos360-spa>",
   "token_use": "access",
   "scope": "openid profile email",
   "exp": 1763600000,
@@ -652,7 +652,8 @@ bash infra/aws/destroy.sh              # elimina todos los recursos
 ```
 
 Prerrequisitos: credenciales del lab en `~/.aws/credentials` y la llave en `~/.ssh/labsuser.pem`.
-Al terminar, `deploy.sh` imprime la URL, los usuarios y las IPs. Detalle:
+Al terminar, `deploy.sh` imprime la URL, los usuarios y las IPs. Las claves de los usuarios de Cognito se
+generan al azar en el primer despliegue y quedan en `infra/aws/.env.credenciales` (fuera de git). Detalle:
 [`docs/DESPLIEGUE_AWS.md`](docs/DESPLIEGUE_AWS.md).
 
 ---
