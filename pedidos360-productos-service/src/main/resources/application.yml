@@ -5,9 +5,20 @@ spring:
   application:
     name: pedidos-productos-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:pedidos360}
+    # DB_SSLMODE=require en AWS (Amazon RDS exige TLS); prefer en local.
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:pedidos360}?sslmode=${DB_SSLMODE:prefer}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:postgres}
+  # El esquema lo versiona Flyway (src/main/resources/db/migration); Hibernate solo lo valida.
+  # Cada servicio lleva su propio historial porque comparten la base pedidos360.
+  # baseline-on-migrate + baseline-version 0 adoptan una base ya existente: los
+  # scripts usan IF NOT EXISTS, así que V1 corre igual sin romper tablas creadas antes.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    table: flyway_schema_history_productos
+    baseline-on-migrate: true
+    baseline-version: 0
   jpa:
     hibernate:
       ddl-auto: validate

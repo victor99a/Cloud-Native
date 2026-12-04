@@ -17,8 +17,8 @@
 #   SKIP_CODE=1 bash infra/aws/deploy.sh     # solo infraestructura + verificación (sin re-subir código)
 #
 # Variables opcionales: PREFIX (pedidos360), AWS_REGION (us-east-1), SSH_KEY,
-# KEY_NAME (vockey), INSTANCE_TYPE (t3.large), ADMIN_PASSWORD, OPERADOR_PASSWORD,
-# CLIENTE_PASSWORD.
+# KEY_NAME (vockey), INSTANCE_TYPE (t3.large), DB_INSTANCE_CLASS (db.t3.micro),
+# ADMIN_PASSWORD, OPERADOR_PASSWORD, CLIENTE_PASSWORD.
 # =============================================================================
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 AWS_PAGER=""   # Git Bash: no convertir rutas como /dev/xvda
@@ -29,6 +29,8 @@ export AWS_DEFAULT_REGION=$REGION
 KEY_NAME=${KEY_NAME:-vockey}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/labsuser.pem}
 INSTANCE_TYPE=${INSTANCE_TYPE:-t3.large}
+DB_INSTANCE_CLASS=${DB_INSTANCE_CLASS:-db.t3.micro}
+DB_ID="$PREFIX-db"
 ADMIN_PASSWORD=${ADMIN_PASSWORD:-Pedidos360Admin}
 OPERADOR_PASSWORD=${OPERADOR_PASSWORD:-Pedidos360Oper}
 CLIENTE_PASSWORD=${CLIENTE_PASSWORD:-Pedidos360Clie}
@@ -53,9 +55,12 @@ die()  { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*"; exit 1; }
 # aws.exe en Windows no entiende rutas /tmp de Git Bash: se convierten a C:/...
 winpath() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 none() { [ -z "$1" ] || [ "$1" = "None" ] || [ "$1" = "null" ]; }
+rnd() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20; }
+rds_status() { aws rds describe-db-instances --db-instance-identifier "$DB_ID" \
+  --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null || echo none; }
 
 # -----------------------------------------------------------------------------
-log "1/9 Verificando credenciales y prerrequisitos"
+log "1/10 Verificando credenciales y prerrequisitos"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text 2>/dev/null) \
   || die "Credenciales AWS inválidas o vencidas. Copia las del Learner Lab (AWS Details -> AWS CLI) en ~/.aws/credentials"
 ok "Cuenta $ACCOUNT, región $REGION, prefijo '$PREFIX'"
@@ -65,7 +70,7 @@ MYIP=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
 ok "Tu IP pública: $MYIP"
 
 # -----------------------------------------------------------------------------
-log "2/9 Red: security group"
+log "2/10 Red: security group"
 VPC=$(aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text)
 none "$VPC" && die "La cuenta no tiene VPC por defecto"
 SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values="$PREFIX-sg" Name=vpc-id,Values="$VPC" \
@@ -85,7 +90,7 @@ allow "IpProtocol=tcp,FromPort=15672,ToPort=15674,IpRanges=[{CidrIp=$MYIP/32,Des
 ok "Reglas: 8080/4200 públicas (API Gateway); 22/8091/15672-15674 solo desde $MYIP"
 
 # -----------------------------------------------------------------------------
-log "3/9 Cómputo: EC2 messaging + apps (con IP elástica fija)"
+log "3/10 Cómputo: EC2 messaging + apps (con IP elástica fija)"
 cat > "$WORK/userdata.sh" <<'EOF'
 #!/bin/bash
 set -eux
@@ -141,7 +146,47 @@ MSG_PRIV=$(aws ec2 describe-instances --instance-ids "$MSG_ID" --query 'Reservat
 ok "messaging: $MSG_IP (privada $MSG_PRIV) | apps: $APPS_IP"
 
 # -----------------------------------------------------------------------------
-log "4/9 API Manager: Amazon API Gateway (HTTP API)"
+log "4/10 Base de datos cloud: Amazon RDS for PostgreSQL"
+# Security group propio: PostgreSQL (5432) solo desde las EC2 (miembros de $SG), nunca desde Internet.
+RDS_SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values="$PREFIX-rds-sg" Name=vpc-id,Values="$VPC" \
+  --query 'SecurityGroups[0].GroupId' --output text)
+if none "$RDS_SG"; then
+  RDS_SG=$(aws ec2 create-security-group --group-name "$PREFIX-rds-sg" --description "Pedidos360 RDS: PostgreSQL solo desde las EC2" \
+    --vpc-id "$VPC" --query GroupId --output text)
+fi
+aws ec2 authorize-security-group-ingress --group-id "$RDS_SG" \
+  --ip-permissions "IpProtocol=tcp,FromPort=5432,ToPort=5432,UserIdGroupPairs=[{GroupId=$SG,Description=ec2-pedidos360}]" >/dev/null 2>&1 || true
+
+# Clave maestra: solo se genera al CREAR la instancia; en despliegues siguientes se
+# reutiliza la del .env del host apps (paso 9). Nunca se guarda en el repositorio.
+DB_PASSWORD_NEW=""
+DB_STATUS=$(rds_status)
+case "$DB_STATUS" in
+  none)
+    PG_VERSION=$(aws rds describe-db-engine-versions --engine postgres \
+      --query "DBEngineVersions[?starts_with(EngineVersion, '16.')].EngineVersion | [-1]" --output text)
+    DB_PASSWORD_NEW=$(rnd)
+    aws rds create-db-instance --db-instance-identifier "$DB_ID" \
+      --engine postgres --engine-version "$PG_VERSION" --db-instance-class "$DB_INSTANCE_CLASS" \
+      --allocated-storage 20 --storage-type gp3 --storage-encrypted \
+      --db-name pedidos360 --master-username postgres --master-user-password "$DB_PASSWORD_NEW" \
+      --vpc-security-group-ids "$RDS_SG" --no-publicly-accessible --no-multi-az \
+      --backup-retention-period 1 --no-deletion-protection \
+      --tags Key=Name,Value="$DB_ID" >/dev/null
+    ok "RDS $DB_ID creándose (PostgreSQL $PG_VERSION, $DB_INSTANCE_CLASS, cifrada, privada). Tarda ~5-10 min: se espera en el paso 9"
+    ;;
+  stopped|stopping)
+    while [ "$(rds_status)" = "stopping" ]; do sleep 15; done
+    aws rds start-db-instance --db-instance-identifier "$DB_ID" >/dev/null
+    ok "RDS $DB_ID encendida (estaba detenida)"
+    ;;
+  *)
+    ok "RDS $DB_ID existente ($DB_STATUS)"
+    ;;
+esac
+
+# -----------------------------------------------------------------------------
+log "5/10 API Manager: Amazon API Gateway (HTTP API)"
 API_ID=$(aws apigatewayv2 get-apis --query "Items[?Name=='$PREFIX-api-manager'].ApiId | [0]" --output text)
 if none "$API_ID"; then
   API_ID=$(aws apigatewayv2 create-api --name "$PREFIX-api-manager" --protocol-type HTTP \
@@ -152,7 +197,7 @@ API_URL=$(aws apigatewayv2 get-api --api-id "$API_ID" --query ApiEndpoint --outp
 ok "URL pública: $API_URL"
 
 # -----------------------------------------------------------------------------
-log "5/9 IDaaS: Amazon Cognito (tenant, cliente OIDC, grupos y usuarios)"
+log "6/10 IDaaS: Amazon Cognito (tenant, cliente OIDC, grupos y usuarios)"
 POOL=$(aws cognito-idp list-user-pools --max-results 60 --query "UserPools[?Name=='$PREFIX-tenant'].Id | [0]" --output text)
 if none "$POOL"; then
   POOL=$(aws cognito-idp create-user-pool --pool-name "$PREFIX-tenant" \
@@ -200,7 +245,7 @@ ensure_user cliente Cliente CLIENTE "$CLIENTE_PASSWORD"
 ok "Pool $POOL | client $CLIENT | Hosted UI $COGNITO_DOMAIN_URL | usuarios admin/operador/cliente"
 
 # -----------------------------------------------------------------------------
-log "6/9 API Gateway: JWT authorizer, integraciones y rutas"
+log "7/10 API Gateway: JWT authorizer, integraciones y rutas"
 AUTH_ID=$(aws apigatewayv2 get-authorizers --api-id "$API_ID" --query "Items[?Name=='cognito-jwt'].AuthorizerId | [0]" --output text)
 JWT_CFG="Audience=$CLIENT,Issuer=$ISSUER"
 if none "$AUTH_ID"; then
@@ -251,7 +296,7 @@ aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name '$default' >/dev/null
 ok "ANY /api/{proxy+} [JWT + X-Origin-Verify] -> $APPS_IP:8080 | GET / y /{proxy+} -> $APPS_IP:4200"
 
 # -----------------------------------------------------------------------------
-log "7/9 Esperando que las EC2 terminen su bootstrap (Docker)"
+log "8/10 Esperando que las EC2 terminen su bootstrap (Docker)"
 for host in "$MSG_IP" "$APPS_IP"; do
   for i in $(seq 1 60); do
     rssh "$host" 'test -f /var/tmp/bootstrap-done' 2>/dev/null && break
@@ -263,19 +308,36 @@ done
 
 # -----------------------------------------------------------------------------
 if [ "$SKIP_CODE" != "1" ]; then
-  log "8/9 Subiendo código y levantando contenedores (el primer build tarda ~10 min)"
+  log "9/10 Subiendo código y levantando contenedores (el primer build tarda ~10 min)"
+  echo "    ... esperando que RDS $DB_ID esté disponible"
+  aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
+  DB_HOST=$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" --query 'DBInstances[0].Endpoint.Address' --output text)
+  ok "RDS disponible: $DB_HOST"
   # Conserva los secretos existentes (el volumen de PostgreSQL ya usa esa clave).
   # Se busca en ambos hosts por si uno perdió su copia.
   rssh "$APPS_IP" 'cat ~/pedidos360/infra/aws/.env 2>/dev/null' > "$WORK/old.env" || true
   [ -s "$WORK/old.env" ] || rssh "$MSG_IP" 'cat ~/pedidos360/infra/aws/.env 2>/dev/null' > "$WORK/old.env" || true
   old() { grep -E "^$1=" "$WORK/old.env" 2>/dev/null | head -1 | cut -d= -f2- || true; }
-  rnd() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20; }
-  DB_PASSWORD=$(old DB_PASSWORD); [ -z "$DB_PASSWORD" ] && DB_PASSWORD=$(rnd)
+  # Clave de RDS: la recién generada (instancia nueva) o la del .env previo, solo si ese .env
+  # ya apuntaba a esta misma instancia. Si no hay forma de conocerla, se restablece en RDS.
+  if [ -n "$DB_PASSWORD_NEW" ]; then
+    DB_PASSWORD=$DB_PASSWORD_NEW
+  elif [ "$(old DB_HOST)" = "$DB_HOST" ] && [ -n "$(old DB_PASSWORD)" ]; then
+    DB_PASSWORD=$(old DB_PASSWORD)
+  else
+    DB_PASSWORD=$(rnd)
+    aws rds modify-db-instance --db-instance-identifier "$DB_ID" --master-user-password "$DB_PASSWORD" --apply-immediately >/dev/null
+    sleep 30   # el cambio de clave tarda unos segundos en reflejarse en el estado
+    aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
+    ok "Clave maestra de RDS restablecida (no había un .env previo para esta instancia)"
+  fi
   RABBIT_PASSWORD=$(old RABBITMQ_PASSWORD); [ -z "$RABBIT_PASSWORD" ] && RABBIT_PASSWORD=$(rnd)
   RABBIT_COOKIE=$(old RABBITMQ_ERLANG_COOKIE); [ -z "$RABBIT_COOKIE" ] && RABBIT_COOKIE=$(rnd)
   cat > "$WORK/.env" <<EOF
 MESSAGING_HOST=$MSG_PRIV
 KAFKA_BOOTSTRAP_SERVERS=$MSG_PRIV:9092,$MSG_PRIV:9093,$MSG_PRIV:9094
+DB_HOST=$DB_HOST
+DB_PORT=5432
 DB_NAME=pedidos360
 DB_USERNAME=postgres
 DB_PASSWORD=$DB_PASSWORD
@@ -335,11 +397,18 @@ EOS
   rssh "$APPS_IP" 'cd ~/pedidos360/infra/aws && docker compose -f docker-compose.apps.yml --env-file .env up -d --build --remove-orphans >/tmp/up.log 2>&1 || { tail -30 /tmp/up.log; exit 1; }'
   ok "Microservicios y frontend construidos y arriba"
 else
-  log "8/9 SKIP_CODE=1: se omite subir código (los contenedores se reinician solos con la EC2)"
+  log "9/10 SKIP_CODE=1: se omite subir código (los contenedores se reinician solos con la EC2)"
+  [ -n "$DB_PASSWORD_NEW" ] && die "Se acaba de crear la RDS: ejecuta sin SKIP_CODE=1 para generar el .env con su endpoint"
+  echo "    ... esperando que RDS $DB_ID esté disponible"
+  aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
+  DB_HOST=$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" --query 'DBInstances[0].Endpoint.Address' --output text)
+  # Si la RDS estaba detenida, los servicios pudieron agotar sus reintentos de conexión.
+  rssh "$APPS_IP" 'cd ~/pedidos360/infra/aws && docker compose -f docker-compose.apps.yml --env-file .env restart pedidos-service productos-service analytics-service >/dev/null'
+  ok "RDS disponible ($DB_HOST) y servicios con base de datos reiniciados"
 fi
 
 # -----------------------------------------------------------------------------
-log "9/9 Verificación de punta a punta (vía API Manager)"
+log "10/10 Verificación de punta a punta (vía API Manager)"
 code() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@"; }
 TOKEN=$(aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH --client-id "$CLIENT" \
   --auth-parameters USERNAME=admin,PASSWORD="$ADMIN_PASSWORD" --query AuthenticationResult.AccessToken --output text)
@@ -353,6 +422,7 @@ ok "config.json:         $(curl -s "$API_URL/config.json" | grep -o '"clientId":
 ok "API sin token:       $(code "$API_URL/api/pedidos")  (esperado 401)"
 ok "API token inválido:  $(code -H 'Authorization: Bearer x.y.z' "$API_URL/api/pedidos")  (esperado 401)"
 ok "API token válido:    $(code -H "Authorization: Bearer $TOKEN" "$API_URL/api/pedidos")  (esperado 200)"
+ok "Productos en RDS:    $(curl -s --max-time 15 -H "Authorization: Bearer $TOKEN" "$API_URL/api/productos" | grep -o '"sku"' | wc -l | tr -d ' ')  (catálogo inicial de Flyway: 5 o más)"
 ok "Directo a EC2 :8080:  $(code -H "Authorization: Bearer $TOKEN" "http://$APPS_IP:8080/api/pedidos")  (esperado 403: solo vía API Manager)"
 
 cat <<EOF
@@ -364,6 +434,7 @@ cat <<EOF
  Usuarios:           admin / $ADMIN_PASSWORD   operador / $OPERADOR_PASSWORD   cliente / $CLIENTE_PASSWORD
  Kafka UI:           http://$MSG_IP:8091
  RabbitMQ UI:        http://$MSG_IP:15672   (nodo 2: :15673, nodo 3: :15674)
+ Base de datos:      Amazon RDS $DB_ID -> $DB_HOST:5432 (privada, TLS)
  SSH:                ssh -i $SSH_KEY ec2-user@$MSG_IP   |   ec2-user@$APPS_IP
  Cognito:            pool $POOL  client $CLIENT
 =====================================================================

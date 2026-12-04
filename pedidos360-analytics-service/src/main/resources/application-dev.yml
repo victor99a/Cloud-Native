@@ -1,7 +1,7 @@
 spring:
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate   # el esquema lo crea Flyway
     show-sql: false
     properties:
       hibernate:

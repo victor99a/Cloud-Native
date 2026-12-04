@@ -11,7 +11,8 @@ Navegador ──HTTPS──► Amazon API Gateway (HTTP API "pedidos360-api-mana
 Navegador ──HTTPS──► Amazon Cognito (User Pool "pedidos360-tenant")            ◄── IDaaS (tenant + usuarios)
                        Hosted UI: login OAuth 2.0 / OIDC, Authorization Code + PKCE
 
-EC2 "pedidos360-apps"      (t3.large) : PostgreSQL + 8 microservicios Spring Boot + frontend
+EC2 "pedidos360-apps"      (t3.large) : 8 microservicios Spring Boot + frontend
+Amazon RDS "pedidos360-db" (db.t3.micro): PostgreSQL 16 administrado, privado, cifrado, TLS  ◄── BD cloud
 EC2 "pedidos360-messaging" (t3.large) : 3 Zookeeper + 3 brokers Kafka + Kafka UI + RabbitMQ (2 nodos)
 ```
 
@@ -31,6 +32,8 @@ EC2 "pedidos360-messaging" (t3.large) : 3 Zookeeper + 3 brokers Kafka + Kafka UI
 | Grupos | `ADMIN`, `OPERADOR`, `CLIENTE` | Roles (claim `cognito:groups`) |
 | EC2 | `pedidos360-apps` (EIP `52.45.200.182`), `pedidos360-messaging` (EIP `44.213.34.232`) | Backend + frontend desplegados |
 | Security group | `pedidos360-sg` | 8080/4200 abiertos (API Gateway); 22/8091/15672 solo IP admin |
+| Amazon RDS for PostgreSQL | `pedidos360-db` (`db.t3.micro`, 20 GB gp3, sin acceso público) | Base de datos cloud; el esquema lo crea Flyway al arrancar los servicios |
+| Security group RDS | `pedidos360-rds-sg` | 5432 solo desde `pedidos360-sg` (las EC2) |
 
 Las **IPs elásticas** mantienen las direcciones públicas fijas entre sesiones del lab, así las
 integraciones del API Gateway no se rompen al reiniciar.

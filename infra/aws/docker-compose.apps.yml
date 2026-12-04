@@ -1,5 +1,8 @@
 # =============================================================================
-# Host "apps" (EC2 t3.large) — base de datos, microservicios y frontend.
+# Host "apps" (EC2 t3.large) — microservicios y frontend.
+#   - Base de datos: Amazon RDS for PostgreSQL (servicio administrado, no corre
+#     aquí). DB_HOST es el endpoint privado de RDS; la conexión exige TLS y el
+#     esquema lo crea/versiona Flyway al arrancar cada servicio.
 #   - IDaaS: Amazon Cognito (servicio administrado, no corre aquí).
 #   - API Manager: Amazon API Gateway (HTTP API) enruta /api/* -> gateway:8080
 #     y /* -> frontend:4200, validando el JWT de Cognito.
@@ -12,8 +15,9 @@ x-java-service: &java-service
   restart: unless-stopped
 
 x-db-env: &db-env
-  DB_HOST: postgres
-  DB_PORT: 5432
+  DB_HOST: ${DB_HOST}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_SSLMODE: require
   DB_NAME: ${DB_NAME}
   DB_USERNAME: ${DB_USERNAME}
   DB_PASSWORD: ${DB_PASSWORD}
@@ -32,41 +36,22 @@ x-jwt-env: &jwt-env
   KEYCLOAK_AUDIENCE: ${JWT_AUDIENCE}
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${DB_NAME}
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes: [postgres-data:/var/lib/postgresql/data]
-    mem_limit: 256m
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
   pedidos-service:
     <<: *java-service
     build: { context: ../../pedidos360-pedidos-service }
     environment:
       <<: [*db-env, *rabbit-env]
-      SPRING_PROFILES_ACTIVE: dev
+      SPRING_PROFILES_ACTIVE: prod
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
       JAVA_TOOL_OPTIONS: -Xmx220m
-    depends_on:
-      postgres: { condition: service_healthy }
 
   productos-service:
     <<: *java-service
     build: { context: ../../pedidos360-productos-service }
     environment:
       <<: *db-env
-      SPRING_PROFILES_ACTIVE: dev
+      SPRING_PROFILES_ACTIVE: prod
       JAVA_TOOL_OPTIONS: -Xmx220m
-    depends_on:
-      postgres: { condition: service_healthy }
 
   consumer-service:
     <<: *java-service
@@ -90,11 +75,9 @@ services:
     build: { context: ../../pedidos360-analytics-service }
     environment:
       <<: *db-env
-      SPRING_PROFILES_ACTIVE: dev
+      SPRING_PROFILES_ACTIVE: prod
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
       JAVA_TOOL_OPTIONS: -Xmx220m
-    depends_on:
-      postgres: { condition: service_healthy }
 
   kafka-admin-service:
     <<: *java-service
@@ -139,6 +122,3 @@ services:
       AUTH_LOGOUT_URL: ${COGNITO_DOMAIN_URL}/logout?client_id=${JWT_AUDIENCE}&logout_uri=
     ports: ["4200:80"]
     restart: unless-stopped
-
-volumes:
-  postgres-data:

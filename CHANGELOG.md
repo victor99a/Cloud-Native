@@ -1,5 +1,18 @@
 # Changelog — Pedidos360
 
+## Sin publicar
+
+### Base de datos cloud
+- En AWS la base de datos pasa a **Amazon RDS for PostgreSQL** (`pedidos360-db`, `db.t3.micro`, privada,
+  cifrada, conexión con TLS `sslmode=require`), en lugar del contenedor PostgreSQL de la EC2 de apps.
+- `deploy.sh` crea la RDS y su security group (`pedidos360-rds-sg`: 5432 solo desde las EC2), la enciende si
+  estaba detenida, escribe `DB_HOST` en el `.env` y verifica el catálogo vía API. `destroy.sh` la elimina.
+- Los servicios con base de datos corren en AWS con el perfil `prod`.
+- **Flyway** versiona el esquema (`src/main/resources/db/migration`) de `pedidos-service`, `productos-service`
+  y `analytics-service`, cada uno con su propio historial (`flyway_schema_history_<servicio>`); Hibernate pasa
+  a `ddl-auto: validate` también en `dev`. `productos-service` carga un catálogo inicial de 5 productos.
+- Los tests corren las mismas migraciones sobre H2 en modo PostgreSQL y validan el esquema contra las entidades.
+
 ## v1.3.1 — 2026-11-22
 
 Mejoras de UX y diseño responsivo del frontend (#30).
