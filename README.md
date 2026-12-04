@@ -675,7 +675,7 @@ Kafka UI es un proyecto Compose aparte (`pedidos360-kafka-ui`) que se une a la r
 Abrir `http://localhost:4200` e iniciar sesión con un usuario de
 [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) (Keycloak importa el realm al arrancar).
 
-**Pruebas** (96 pruebas de backend en los 8 servicios + 24 del frontend):
+**Pruebas** (101 pruebas de backend en los 8 servicios + 24 del frontend):
 
 ```bash
 for s in pedidos360-*-service pedidos360-bff pedidos360-gateway; do
