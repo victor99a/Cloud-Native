@@ -32,6 +32,7 @@ public class Producto {
     @Column(nullable = false)
     private String nombre;
 
+    @Column(length = 500)
     private String descripcion;
 
     @Column(nullable = false, precision = 10, scale = 2)

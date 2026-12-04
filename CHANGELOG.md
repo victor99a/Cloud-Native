@@ -1,5 +1,58 @@
 # Changelog — Pedidos360
 
+## v1.4.0 — 2026-12-04
+
+Cierre de la auditoría de la EFT (#33–#41), desplegado y validado de punta a punta en AWS.
+
+### Aspectos formales
+- `deploy.sh` ya no trae claves por defecto para los usuarios de Cognito: las genera al azar la primera vez,
+  las guarda en `infra/aws/.env.credenciales` (ignorado por git, permisos 600, excluido del paquete que se
+  sube a las EC2) y las reutiliza; se pueden fijar con `ADMIN_PASSWORD`/`OPERADOR_PASSWORD`/`CLIENTE_PASSWORD`.
+- La documentación deja de publicar IDs reales de la cuenta AWS (URL del API Gateway, User Pool, client id,
+  número de cuenta, IPs elásticas) y claves de Cognito: usa marcadores y explica de dónde obtenerlos.
+- `ESTADO_Y_CONTEXTO.md` refleja los 10 pasos actuales de `deploy.sh`; `guia.md` el clúster de 3 nodos;
+  los documentos de EP3/EP4/EP5 se marcan como históricos y remiten al README.
+
+### Calidad
+- Frontend: pruebas unitarias con Karma + Jasmine (`npm test`, `npm run test:ci`): interceptor JWT, guards,
+  roles de Cognito/Keycloak, flujo PKCE, manejo de errores HTTP y refresco de Analítica (24 specs).
+- Corregido: al cerrar sesión desde Analítica aparecía por 1-2 s "No se pudieron cargar las métricas" (el
+  refresco cada 3 s consultaba sin token durante la redirección). Ahora no consulta sin sesión, y un refresco
+  silencioso fallido conserva los datos en pantalla en lugar de reemplazarlos por el error.
+- Backend: `ProductoControllerTest` y `PedidoControllerTest` cubren las rutas de error de la API (96 pruebas en total).
+- Corregido: un SKU duplicado (o eliminar un producto usado en pedidos) respondía **500**; ahora **409**.
+  Un JSON mal formado o un estado desconocido respondía 500; ahora **400**.
+- Corregido: la API aceptaba descripciones de hasta 500 caracteres pero la columna era `VARCHAR(255)`
+  (migración `V3` de productos-service).
+- Limpieza: se eliminan `material.module.ts` (vacío y sin uso) y los `.gitkeep` de carpetas sin contenido.
+
+### Seguridad
+- `admin-service` y `kafka-admin-service` validan el JWT del IDaaS (firma, issuer, audience, solo access tokens)
+  y exigen rol `ADMIN` en toda su API: 401 sin token, 403 con otro rol. Solo `/actuator/health` es público.
+
+### Mensajería
+- `deploy.sh` actualiza despliegues existentes sin romper el clúster: recrea en `pedidos360-messaging-net` los
+  contenedores que quedaron en la red antigua, une `rabbitmq3` a mano si el peer discovery falla y detiene el
+  `consumer-service` anterior antes de borrar las colas clásicas (si no, las volvía a declarar como clásicas).
+  Validado en AWS: 7 colas quorum en 3 nodos; con `rabbitmq1` detenido los pedidos se siguen procesando.
+- **Kafka UI** pasa a su propio docker-compose (`docker-compose.kafka-ui.yml`, local y AWS), unido como red
+  externa al clúster de 3 ZK + 3 brokers; `deploy.sh` la levanta en el host messaging.
+- **Monitor de DLQ** (`DeadLetterQueueMonitor`): registra cada mensaje muerto con el contexto de `x-death` y lo
+  archiva en `pedidos360.dlq.archivo` (7 días) para su revisión.
+- **RabbitMQ de 3 nodos con colas quorum**: todas las colas (negocio, DLQ y archivo) se replican con Raft en los
+  3 nodos y toleran la caída de cualquiera. `deploy.sh` elimina las colas clásicas de despliegues anteriores.
+
+### Base de datos cloud
+- En AWS la base de datos pasa a **Amazon RDS for PostgreSQL** (`pedidos360-db`, `db.t3.micro`, privada,
+  cifrada, conexión con TLS `sslmode=require`), en lugar del contenedor PostgreSQL de la EC2 de apps.
+- `deploy.sh` crea la RDS y su security group (`pedidos360-rds-sg`: 5432 solo desde las EC2), la enciende si
+  estaba detenida, escribe `DB_HOST` en el `.env` y verifica el catálogo vía API. `destroy.sh` la elimina.
+- Los servicios con base de datos corren en AWS con el perfil `prod`.
+- **Flyway** versiona el esquema (`src/main/resources/db/migration`) de `pedidos-service`, `productos-service`
+  y `analytics-service`, cada uno con su propio historial (`flyway_schema_history_<servicio>`); Hibernate pasa
+  a `ddl-auto: validate` también en `dev`. `productos-service` carga un catálogo inicial de 5 productos.
+- Los tests corren las mismas migraciones sobre H2 en modo PostgreSQL y validan el esquema contra las entidades.
+
 ## v1.3.1 — 2026-11-22
 
 Mejoras de UX y diseño responsivo del frontend (#30).

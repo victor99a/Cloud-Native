@@ -10,7 +10,7 @@ Proyecto académico **DSY1107 — Duoc UC** (EP5: encargo de código · EP6: pre
 |---|---|---|
 | **IDaaS** | Keycloak (realm `pedidos360`) | **Amazon Cognito** (User Pool `pedidos360-tenant`) |
 | **API Manager** | Spring Cloud Gateway | **Amazon API Gateway** (JWT authorizer) + Spring Cloud Gateway |
-| **Mensajería** | RabbitMQ 2 nodos + Kafka 3 ZK / 3 brokers | Igual, en una EC2 dedicada |
+| **Mensajería** | RabbitMQ 3 nodos (colas quorum) + Kafka 3 ZK / 3 brokers | Igual, en una EC2 dedicada |
 | **Cómo se levanta** | `docker compose up --build` en `infra/apps` | `bash infra/aws/deploy.sh` (un comando) |
 
 > 🔑 **Usuarios de prueba:** [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) ·
@@ -51,7 +51,7 @@ flowchart LR
         KADM["kafka-admin-service"]
     end
 
-    RAB[("🐰 RabbitMQ<br/>2 nodos")]
+    RAB[("🐰 RabbitMQ<br/>3 nodos · quorum")]
     KAF[("🚀 Kafka<br/>3 ZK + 3 brokers")]
     DB[("PostgreSQL")]
 
@@ -98,12 +98,13 @@ Cloud-Native/
 ├── pedidos360-kafka-admin-service/ Administrador Kafka (tópicos, configs, consumer groups)
 ├── infra/
 │   ├── apps/                       docker-compose local (todo el stack) + scripts Kafka/RabbitMQ
+│   │   ├── docker-compose.kafka-ui.yml  Kafka UI (compose propio, se une a pedidos360-net)
 │   │   ├── kafka/create-topics.sh  creación idempotente de tópicos (contenedor kafka-init)
-│   │   └── rabbitmq/               configuración del clúster de 2 nodos
-│   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2
+│   │   └── rabbitmq/               configuración del clúster de 3 nodos
+│   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2 + Kafka UI
 │   └── keycloak/realm-export.json  realm local (usuarios, roles, cliente SPA)
 ├── docs/                           guías, despliegue, arquitectura Kafka, diagramas
-├── CHANGELOG.md                    versiones (v1.0.0 → v1.3.1)
+├── CHANGELOG.md                    versiones (v1.0.0 → v1.4.0)
 └── CONTRIBUTING.md                 modelo de ramas y convenciones
 ```
 
@@ -128,9 +129,9 @@ dominio) · `repository` / `entity` (JPA) · `dto` · `config` · `messaging` o 
 | `kafka-admin-service` | Admin Kafka (REST) | 8087 | **8087** |
 | `keycloak` | IDaaS local | 8080 | **8090** |
 | `kafka-ui` | Consola de Kafka | 8080 | **8091** |
-| `rabbitmq1` / `rabbitmq2` | Consola RabbitMQ | 15672 | **15672** / **15673** |
+| `rabbitmq1` / `rabbitmq2` / `rabbitmq3` | Consola RabbitMQ | 15672 | **15672** / **15673** / **15674** |
 | `kafka1..3` | Brokers | 9092..9094 | 9092..9094 |
-| `postgres` | Base de datos | 5432 | 5433 |
+| `postgres` | Base de datos (solo local; en AWS es Amazon RDS) | 5432 | 5433 |
 
 ---
 
@@ -218,7 +219,7 @@ sequenceDiagram
   "sub": "c4f8…",
   "cognito:groups": ["OPERADOR"],
   "iss": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_XXXX",
-  "client_id": "3co912n6as17utm5q0a07upsrl",
+  "client_id": "<client-id de pedidos360-spa>",
   "token_use": "access",
   "scope": "openid profile email",
   "exp": 1763600000,
@@ -237,6 +238,7 @@ la firma deja de coincidir → 401.
 | `POST /api/pedidos` | 401 | 201 | 201 |
 | `PATCH /api/pedidos/{id}/estado`, `DELETE /api/pedidos/{id}` | 401 | **403** | 200 / 204 |
 | `POST/PUT/DELETE /api/productos` | 401 | **403** | 2xx |
+| Administradores: `admin-service` (`/api/v1/admin/**`) y `kafka-admin-service` (`/api/v1/kafka/**`) | 401 | **403** | **403** (`operador`) / 2xx (`admin`) |
 
 En el frontend, los **guards** por rol ocultan las vistas que el usuario no puede usar; el backend
 igualmente lo hace cumplir (la seguridad nunca depende solo del frontend).
@@ -249,25 +251,32 @@ RabbitMQ se usa para **trabajos que deben completarse una vez y confirmarse** (n
 un ticket, generar un documento). Cada mensaje se confirma manualmente y, si no se puede procesar,
 termina en una **Dead Letter Queue** en vez de perderse o bloquear la cola.
 
-### 5.1 Clúster de 2 nodos
+### 5.1 Clúster de 3 nodos con colas quorum
 
 ```mermaid
 flowchart LR
     subgraph CL["Clúster RabbitMQ (misma Erlang cookie)"]
         R1[("rabbit@rabbitmq1<br/>AMQP :5672 · UI :15672")]
         R2[("rabbit@rabbitmq2<br/>AMQP :5673 · UI :15673")]
-        R1 <-- "metadatos replicados:<br/>exchanges, colas, bindings, usuarios" --> R2
+        R3[("rabbit@rabbitmq3<br/>AMQP :5674 · UI :15674")]
+        R1 <-- "Raft: cada cola quorum<br/>replicada en los 3" --> R2
+        R2 <--> R3
+        R3 <--> R1
     end
     P["pedidos-service"] -- "RABBITMQ_ADDRESSES<br/>nodo al azar" --> CL
     C["consumer-service"] --> CL
     A["admin-service"] --> CL
 ```
 
-- `rabbitmq2` se une al clúster de `rabbitmq1` al arrancar (`cluster_formation` en `infra/apps/rabbitmq`).
-- Los servicios conocen **ambos nodos** (`spring.rabbitmq.addresses`) y reparten sus conexiones al azar
-  (`address-shuffle-mode: random`); si un nodo cae, reconectan al otro.
-- Limitación conocida: las colas son *classic* y residen en `rabbitmq1`. Para que sobrevivan a la
-  caída de ese nodo se requieren colas *quorum*, que necesitan al menos 3 nodos.
+- `rabbitmq2` y `rabbitmq3` se unen al clúster de `rabbitmq1` al arrancar (`cluster_formation` en
+  `infra/apps/rabbitmq`).
+- Los servicios conocen **los 3 nodos** (`spring.rabbitmq.addresses`) y reparten sus conexiones al azar
+  (`address-shuffle-mode: random`); si un nodo cae, reconectan a otro.
+- **Colas quorum** (`x-queue-type=quorum`): las 3 colas de negocio, las 3 DLQ y el archivo se
+  replican con Raft en los 3 nodos. Con mayoría (2 de 3) la cola sigue aceptando y entregando
+  mensajes, así que la caída de **cualquier** nodo no detiene el flujo ni pierde mensajes
+  confirmados. El DLX, el ACK manual y el reintento único (`redelivered`) funcionan igual.
+- `admin-service` puede crear colas quorum enviando `"arguments": {"x-queue-type": "quorum"}`.
 
 ### 5.2 Topología: exchanges, colas y DLQ
 
@@ -303,6 +312,8 @@ flowchart LR
     QT -. "NACK sin reencolar" .-> X
     QD -. "NACK sin reencolar" .-> X
     X --> DN & DT & DD
+    DN & DT & DD --> MON["DeadLetterQueueMonitor<br/>log [dlq-monitor]"]
+    MON --> AR["pedidos360.dlq.archivo<br/>revisión (7 días)"]
 
     QN --> CN["NotificationConsumer"]
     QT --> CT["TicketConsumer"]
@@ -321,6 +332,13 @@ los cambios de estado. Cada cola declara `x-dead-letter-exchange = pedidos360.dl
 `x-dead-letter-routing-key` apunta a su propia DLQ. Todos los nombres están centralizados en
 `application.yml` (prefijo `pedidos360.rabbitmq`).
 
+**Monitor de DLQ:** `DeadLetterQueueMonitor` (consumer-service) escucha las 3 DLQ y registra cada
+mensaje muerto en el log (`[dlq-monitor] MENSAJE EN DLQ`) con lo que agrega RabbitMQ en `x-death`:
+cola de origen, motivo (`rejected`, `expired`…), intentos, exchange, routing keys, `correlationId` y
+payload. Luego lo mueve a `pedidos360.dlq.archivo` (*parking lot*, retención 7 días) con encabezados
+`x-dlq-origen`, `x-dlq-cola-original`, `x-dlq-motivo` y `x-dlq-intentos`, donde queda para revisión
+en la consola. Si no puede archivarlo, lo devuelve a su DLQ (no se pierde).
+
 ### 5.3 Ciclo de vida de un mensaje (ACK manual)
 
 ```mermaid
@@ -333,7 +351,8 @@ stateDiagram-v2
     Reintento --> Procesando: se vuelve a entregar (redelivered=true)
     Procesando --> DLQ: falla de nuevo un mensaje ya reentregado<br/>→ basicNack requeue=false
     Confirmado --> [*]
-    DLQ --> [*]: queda para revisión (log + consola)
+    DLQ --> Archivo: DeadLetterQueueMonitor<br/>log [dlq-monitor] + ACK
+    Archivo --> [*]: queda para revisión (pedidos360.dlq.archivo)
 ```
 
 - **Productor confiable:** `publisher-confirm-type: correlated` (el broker confirma cada mensaje con
@@ -351,6 +370,10 @@ stateDiagram-v2
 | Crear / eliminar binding | `POST /api/v1/admin/bindings` · `DELETE /api/v1/admin/bindings` |
 
 Usa `AmqpAdmin` (abstracción de Spring AMQP); entradas inválidas (nombre vacío, tipo desconocido) → 400.
+
+**Seguridad:** toda la API exige un *access token* del IDaaS con rol `ADMIN` (Keycloak `realm_access.roles`
+o Cognito `cognito:groups`). Se valida igual que en el gateway y el BFF: firma (JWKS), `issuer`, `audience`
+y que no sea un ID token. Sin token → 401; otro rol → 403. Solo `/actuator/health` es público.
 
 ---
 
@@ -562,9 +585,11 @@ grupos en `application.yml` (prefijo `pedidos360.kafka`).
 | Consumer groups: listar / detalle / offsets + **lag** | `GET /api/v1/kafka/consumer-groups[/{id}[/offsets]]` |
 | Reset de offsets (earliest/latest) · eliminar grupo | `POST …/{id}/offsets/reset` · `DELETE …/{id}` |
 
+**Seguridad:** igual que `admin-service`: access token del IDaaS con rol `ADMIN` (401 sin token, 403 con otro rol).
+
 ### 6.8 Observabilidad
 
-- **Kafka UI** (`:8091`): *Brokers* (3 en línea), *Topics* (particiones, réplicas, configuración,
+- **Kafka UI** (`:8091`, compose propio `docker-compose.kafka-ui.yml`): *Brokers* (3 en línea), *Topics* (particiones, réplicas, configuración,
   mensajes), *Consumers* (miembros, particiones asignadas, offsets y **lag** por grupo).
 - **CLI** (dentro de un broker):
 
@@ -591,12 +616,12 @@ flowchart TB
             FE["frontend :4200"]
             SGW["gateway :8080"]
             SVC["bff + 6 microservicios"]
-            PG[("PostgreSQL")]
         end
+        PG[("🗄️ Amazon RDS for PostgreSQL<br/>pedidos360-db · privada · TLS")]
         subgraph MSG["EC2 pedidos360-messaging · t3.large · IP elástica"]
             KAF[("Kafka 3 ZK + 3 brokers")]
             KUI["Kafka UI :8091"]
-            RAB[("RabbitMQ 2 nodos")]
+            RAB[("RabbitMQ 3 nodos · quorum")]
         end
     end
     U -- "login OIDC + PKCE" --> COG
@@ -605,7 +630,7 @@ flowchart TB
     APIGW --> FE
     APIGW -- "solo JWT válido<br/>+ X-Origin-Verify" --> SGW
     APIGW -. "JWKS" .-> COG
-    SGW --> SVC --> PG
+    SGW --> SVC -- "5432 solo desde las EC2<br/>esquema versionado con Flyway" --> PG
     SVC -- "IP privada" --> KAF & RAB
     KUI --- KAF
 ```
@@ -616,7 +641,8 @@ flowchart TB
 | Validación del JWT en 3 capas | Defensa en profundidad; llamar directo a la EC2 responde 403 |
 | 2 EC2 con IP elástica | Límite de tamaño del Learner Lab; IPs fijas entre sesiones |
 | Brokers por IP privada | Kafka y RabbitMQ no quedan expuestos a Internet |
-| PostgreSQL en la EC2 de apps | Decisión del equipo (contenedor con volumen persistente) |
+| Amazon RDS for PostgreSQL | Base de datos cloud administrada: privada (SG solo desde las EC2), cifrada y con TLS |
+| Esquema con Flyway (`db/migration`) | Migraciones versionadas por servicio; Hibernate solo valida (`ddl-auto: validate`) |
 | `/config.json` en tiempo de ejecución | La misma imagen del frontend sirve para cualquier cuenta |
 
 ```bash
@@ -626,7 +652,8 @@ bash infra/aws/destroy.sh              # elimina todos los recursos
 ```
 
 Prerrequisitos: credenciales del lab en `~/.aws/credentials` y la llave en `~/.ssh/labsuser.pem`.
-Al terminar, `deploy.sh` imprime la URL, los usuarios y las IPs. Detalle:
+Al terminar, `deploy.sh` imprime la URL, los usuarios y las IPs. Las claves de los usuarios de Cognito se
+generan al azar en el primer despliegue y quedan en `infra/aws/.env.credenciales` (fuera de git). Detalle:
 [`docs/DESPLIEGUE_AWS.md`](docs/DESPLIEGUE_AWS.md).
 
 ---
@@ -639,19 +666,29 @@ Al terminar, `deploy.sh` imprime la URL, los usuarios y las IPs. Detalle:
 cd infra/apps
 cp .env.example .env          # los valores por defecto funcionan en local
 docker compose up --build     # stack completo: IDaaS, mensajería, 8 servicios y frontend
+docker compose -f docker-compose.kafka-ui.yml up -d   # Kafka UI en http://localhost:8091
 ```
+
+Kafka UI es un proyecto Compose aparte (`pedidos360-kafka-ui`) que se une a la red
+`pedidos360-net` del stack: se levanta y se baja sin tocar el clúster Kafka.
 
 Abrir `http://localhost:4200` e iniciar sesión con un usuario de
 [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) (Keycloak importa el realm al arrancar).
 
-**Pruebas** (68 pruebas automatizadas en los 8 servicios):
+**Pruebas** (96 pruebas de backend en los 8 servicios + 24 del frontend):
 
 ```bash
 for s in pedidos360-*-service pedidos360-bff pedidos360-gateway; do
   mvn -q -f "$s/pom.xml" clean verify || echo "FALLÓ: $s"
 done
-cd pedidos360-frontend && npm ci && npx ng build --configuration production
+cd pedidos360-frontend && npm ci && npm run test:ci && npx ng build --configuration production
 ```
+
+- **Backend:** servicios y controladores con MockMvc (incluye 400/404/409), migraciones Flyway sobre H2 en
+  modo PostgreSQL, seguridad JWT (401/403/rol, rechazo de ID tokens), mensajería (DLQ, colas quorum) y Kafka.
+- **Frontend** (Karma + Jasmine, Chrome headless): el interceptor adjunta el JWT solo hacia la API, los guards
+  por sesión y por rol, la lectura de roles de Cognito y Keycloak, el inicio del flujo PKCE y los mensajes
+  de error HTTP y el refresco en vivo de Analítica. `npm test` los deja en modo interactivo.
 
 ---
 
@@ -668,20 +705,31 @@ en la EC2 correspondiente.
 
 ### RabbitMQ
 
-1. Clúster: `docker compose exec rabbitmq1 rabbitmq-diagnostics cluster_status` → 2 nodos.
-2. Topología: consola `http://localhost:15672` → *Exchanges* (topic, direct, dlx) y *Queues* (3 + 3 DLQ).
+1. Clúster: `docker compose exec rabbitmq1 rabbitmq-diagnostics cluster_status` → 3 nodos.
+   Colas: `docker compose exec rabbitmq1 rabbitmqctl list_queues name type members` → `quorum` con 3 miembros.
+   Tolerancia a fallos: `docker compose stop rabbitmq1` → crear un pedido sigue llegando a los
+   consumidores → `docker compose start rabbitmq1`.
+2. Topología: consola `http://localhost:15672` → *Exchanges* (topic, direct, dlx) y *Queues* (3 + 3 DLQ + `pedidos360.dlq.archivo`).
 3. Flujo: crear un pedido y ver `PROCESADO_OK` en `docker compose logs consumer-service`.
 4. DLQ: en la consola, *Queues → pedidos360.notificaciones.queue → Publish message* con cuerpo vacío
-   → aparece en `pedidos360.notificaciones.dlq` y en el log `IRRECUPERABLE -> DLQ`.
-5. Admin:
+   → pasa por `pedidos360.notificaciones.dlq` y queda en `pedidos360.dlq.archivo`; en el log se ve
+   `IRRECUPERABLE -> DLQ` (consumidor) y `[dlq-monitor] MENSAJE EN DLQ … motivo=rejected` (monitor).
+5. Admin (requiere un access token con rol `ADMIN`):
 
 ```bash
-curl -X POST   http://localhost:8085/api/v1/admin/queues    -H "Content-Type: application/json" -d '{"name":"demo.queue"}'
-curl -X POST   http://localhost:8085/api/v1/admin/exchanges -H "Content-Type: application/json" -d '{"name":"demo.exchange","type":"direct"}'
-curl -X POST   http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
-curl -X DELETE http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
-curl -X DELETE http://localhost:8085/api/v1/admin/exchanges/demo.exchange
-curl -X DELETE http://localhost:8085/api/v1/admin/queues/demo.queue
+# Token del usuario admin (Keycloak local; en AWS: aws cognito-idp initiate-auth, ver CREDENCIALES_DEMO)
+TOKEN=$(curl -s http://localhost:8090/realms/pedidos360/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=pedidos360-spa -d username=admin -d password=admin123 \
+  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+AUTH="Authorization: Bearer $TOKEN"
+curl -i http://localhost:8085/api/v1/admin/queues/x -X DELETE      # sin token -> 401
+
+curl -H "$AUTH" -X POST   http://localhost:8085/api/v1/admin/queues    -H "Content-Type: application/json" -d '{"name":"demo.queue"}'
+curl -H "$AUTH" -X POST   http://localhost:8085/api/v1/admin/exchanges -H "Content-Type: application/json" -d '{"name":"demo.exchange","type":"direct"}'
+curl -H "$AUTH" -X POST   http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
+curl -H "$AUTH" -X DELETE http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
+curl -H "$AUTH" -X DELETE http://localhost:8085/api/v1/admin/exchanges/demo.exchange
+curl -H "$AUTH" -X DELETE http://localhost:8085/api/v1/admin/queues/demo.queue
 ```
 
 ### Kafka
@@ -701,17 +749,17 @@ echo 'PED-X:esto no es json' | docker compose exec -T kafka1 kafka-console-produ
 docker compose logs analytics-service | grep "dlt-monitor"
 ```
 
-6. Admin:
+6. Admin (mismo `$AUTH` del paso 5 de RabbitMQ):
 
 ```bash
-curl -X POST http://localhost:8087/api/v1/kafka/topics -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST http://localhost:8087/api/v1/kafka/topics -H "Content-Type: application/json" \
   -d '{"name":"demo.topic","partitions":3,"replicas":3}'
-curl -X PUT  http://localhost:8087/api/v1/kafka/topics/demo.topic/configs -H "Content-Type: application/json" \
+curl -H "$AUTH" -X PUT  http://localhost:8087/api/v1/kafka/topics/demo.topic/configs -H "Content-Type: application/json" \
   -d '{"configs":{"retention.ms":"7200000"}}'
-curl -X POST http://localhost:8087/api/v1/kafka/topics/demo.topic/partitions -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST http://localhost:8087/api/v1/kafka/topics/demo.topic/partitions -H "Content-Type: application/json" \
   -d '{"totalPartitions":6}'
-curl http://localhost:8087/api/v1/kafka/consumer-groups/pedidos360-analytics-group/offsets
-curl -X DELETE http://localhost:8087/api/v1/kafka/topics/demo.topic
+curl -H "$AUTH" http://localhost:8087/api/v1/kafka/consumer-groups/pedidos360-analytics-group/offsets
+curl -H "$AUTH" -X DELETE http://localhost:8087/api/v1/kafka/topics/demo.topic
 ```
 
 ---

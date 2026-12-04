@@ -1,0 +1,34 @@
+# =============================================================================
+# Host "messaging" — Kafka UI: consola web para administrar el clúster Kafka
+# (brokers, tópicos, particiones, mensajes, consumer groups y lag).
+#
+# Proyecto Compose independiente que se une a la red del clúster
+# (pedidos360-messaging-net, creada por docker-compose.messaging.yml).
+# El puerto 8091 solo está abierto para la IP del administrador (security group).
+#
+# Uso:  docker compose -f docker-compose.kafka-ui.yml up -d
+# =============================================================================
+name: pedidos360-kafka-ui
+
+services:
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    environment:
+      KAFKA_CLUSTERS_0_NAME: pedidos360-aws
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
+      KAFKA_CLUSTERS_0_READONLY: "false"
+      JAVA_OPTS: "-Xmx256m"
+    ports: ["8091:8080"]
+    networks: [messaging]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+networks:
+  messaging:
+    external: true
+    name: pedidos360-messaging-net

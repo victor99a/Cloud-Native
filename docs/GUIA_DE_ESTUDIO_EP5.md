@@ -1,5 +1,8 @@
 # 🎓 Guía de Estudio — Arquitectura Cloud Native de Pedidos360 (desde cero)
 
+> 🗂️ **Documento histórico** (EP5): describe el proyecto en esa entrega. El estado actual (RabbitMQ de 3 nodos con colas quorum, Amazon RDS + Flyway, administradores protegidos con JWT) está en el [README](../README.md) y el [CHANGELOG](../CHANGELOG.md).
+
+
 > Pensada para alguien que **no sabe nada** del tema. Cada concepto se explica con una
 > analogía de la vida real y un diagrama. Al final hay preguntas de autoevaluación.
 

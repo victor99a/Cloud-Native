@@ -1,21 +1,22 @@
 # Usuarios de prueba — Pedidos360
 
 > **Uso exclusivamente educativo (DSY1107, Duoc UC).** Cuentas de demostración de un laboratorio
-> temporal: no reutilizar estas claves en ningún sistema real.
+> temporal. Las claves locales de Keycloak son de desarrollo y solo existen en contenedores locales.
 
 ## Nube (AWS) — Amazon Cognito
 
-URL de la aplicación: la imprime `deploy.sh` al final
-(último despliegue: `https://136xrpjdoj.execute-api.us-east-1.amazonaws.com`).
+URL de la aplicación: la imprime `deploy.sh` al final (cambia en cada cuenta del lab).
 
-| Usuario | Clave | Rol | Puede |
-|---------|-------|-----|-------|
-| `admin` | `Pedidos360Admin` | `ADMIN` | Ver, crear, cambiar estado y eliminar pedidos; CRUD de productos |
-| `operador` | `Pedidos360Oper` | `OPERADOR` | Igual que admin en pedidos y productos |
-| `cliente` | `Pedidos360Clie` | `CLIENTE` | Ver pedidos, productos y analítica; crear pedidos. Cambiar estado o eliminar → **403** |
+| Usuario | Rol | Puede |
+|---------|-----|-------|
+| `admin` | `ADMIN` | Ver, crear, cambiar estado y eliminar pedidos; CRUD de productos; administradores de RabbitMQ y Kafka |
+| `operador` | `OPERADOR` | Igual que admin en pedidos y productos |
+| `cliente` | `CLIENTE` | Ver pedidos, productos y analítica; crear pedidos. Cambiar estado o eliminar → **403** |
 
-Las claves son los valores por defecto de `infra/aws/deploy.sh` (`ADMIN_PASSWORD`,
-`OPERADOR_PASSWORD`, `CLIENTE_PASSWORD`).
+**Claves:** no están en el repositorio. `deploy.sh` las genera al azar en el primer despliegue, las
+imprime al terminar y las guarda en `infra/aws/.env.credenciales` (ignorado por git), de donde las
+reutiliza. Para elegirlas: `ADMIN_PASSWORD=... OPERADOR_PASSWORD=... CLIENTE_PASSWORD=... bash infra/aws/deploy.sh`
+(mínimo 8 caracteres, con mayúscula, minúscula y número).
 
 ## Local (Docker Compose) — Keycloak
 
@@ -39,11 +40,12 @@ App en `http://localhost:4200`.
 ## Token por línea de comandos (nube)
 
 ```bash
-API=https://136xrpjdoj.execute-api.us-east-1.amazonaws.com
-CLIENT_ID=3co912n6as17utm5q0a07upsrl   # lo imprime deploy.sh
+API=https://<api-id>.execute-api.us-east-1.amazonaws.com   # lo imprime deploy.sh
+CLIENT_ID=<client-id>                                      # lo imprime deploy.sh
+CLAVE=$(grep ^CLIENTE_PASSWORD= infra/aws/.env.credenciales | cut -d= -f2)
 
 TOKEN=$(aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH --client-id "$CLIENT_ID" \
-  --auth-parameters USERNAME=cliente,PASSWORD=Pedidos360Clie \
+  --auth-parameters USERNAME=cliente,PASSWORD="$CLAVE" \
   --query AuthenticationResult.AccessToken --output text)
 
 curl -i -H "Authorization: Bearer $TOKEN" "$API/api/pedidos"   # 200

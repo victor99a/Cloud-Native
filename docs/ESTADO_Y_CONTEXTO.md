@@ -61,12 +61,13 @@ flowchart LR
 | 1 | Credenciales, llave SSH, tu IP pública | — |
 | 2 | Security group `pedidos360-sg` + reglas (tu IP para SSH/UIs) | Por nombre |
 | 3 | 2 EC2 `t3.large` (Docker instalado vía user-data) + 2 IPs elásticas | Por tag `Name` |
-| 4 | API Gateway HTTP `pedidos360-api-manager` | Por nombre |
-| 5 | Cognito: pool `pedidos360-tenant`, dominio, client `pedidos360-spa`, grupos y usuarios | Por nombre |
-| 6 | Authorizer JWT `cognito-jwt`, 3 integraciones, 3 rutas, stage `$default` | Por nombre / route key |
-| 7 | Espera a que Docker esté instalado en las EC2 | Archivo `/var/tmp/bootstrap-done` |
-| 8 | Sube el código, genera `.env` (reutiliza claves), `docker compose up --build` | `SKIP_CODE=1` lo omite |
-| 9 | Prueba: frontend 200, `config.json`, API sin token 401, token falso 401, token real 200 | — |
+| 4 | Amazon RDS PostgreSQL `pedidos360-db` (privada, TLS) + SG `pedidos360-rds-sg` | Por identificador |
+| 5 | API Gateway HTTP `pedidos360-api-manager` | Por nombre |
+| 6 | Cognito: pool `pedidos360-tenant`, dominio, client `pedidos360-spa`, grupos y usuarios (claves en `infra/aws/.env.credenciales`, fuera de git) | Por nombre |
+| 7 | Authorizer JWT `cognito-jwt`, 3 integraciones, 3 rutas, stage `$default` | Por nombre / route key |
+| 8 | Espera a que Docker esté instalado en las EC2 | Archivo `/var/tmp/bootstrap-done` |
+| 9 | Sube el código, genera `.env` (reutiliza claves), `docker compose up --build`; RabbitMQ 3 nodos con colas quorum y Kafka UI aparte | `SKIP_CODE=1` lo omite |
+| 10 | Prueba: frontend 200, `config.json`, API sin token 401, token falso 401, token real 200, catálogo en RDS, acceso directo a la EC2 403 | — |
 
 ---
 

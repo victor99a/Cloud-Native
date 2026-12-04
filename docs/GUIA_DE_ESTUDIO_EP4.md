@@ -1,5 +1,8 @@
 # Guía de Estudio — Pedidos360 (EP4): Entender y defender el proyecto
 
+> 🗂️ **Documento histórico** (EP4): describe el proyecto en esa entrega. El estado actual (RabbitMQ de 3 nodos con colas quorum, Amazon RDS + Flyway, administradores protegidos con JWT) está en el [README](../README.md) y el [CHANGELOG](../CHANGELOG.md).
+
+
 > Objetivo: que puedas **explicar con tus palabras** qué hace cada pieza del sistema y
 > responder cualquier pregunta del evaluador. Todo está escrito pensando en alguien que
 > recién empieza con el tema: primero la idea simple, luego el detalle técnico.

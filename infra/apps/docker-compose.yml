@@ -18,7 +18,9 @@ services:
       timeout: 5s
       retries: 10
 
-  # ===================== Clúster RabbitMQ (2 nodos) =====================
+  # ===================== Clúster RabbitMQ (3 nodos) =====================
+  # 3 nodos: las colas quorum (Raft) replican cada cola en los 3 y siguen operando
+  # con mayoría (2 de 3), es decir, toleran la caída de 1 nodo sin perder mensajes.
   rabbitmq1:
     image: rabbitmq:3.13-management
     hostname: rabbitmq1
@@ -58,6 +60,29 @@ services:
     networks: [pedidos360-net]
     healthcheck:
       # El nodo 2 solo está "healthy" si forma parte real del clúster con el nodo 1.
+      test: ["CMD-SHELL", "rabbitmqctl cluster_status | grep -q 'rabbit@rabbitmq1'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  rabbitmq3:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq3
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE:-pedidos360-erlang-cookie}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_NODENAME: rabbit@rabbitmq3
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/10-cluster.conf:ro
+    ports:
+      - "5674:5672"
+      - "15674:15672"
+    depends_on:
+      rabbitmq2:
+        condition: service_healthy
+    networks: [pedidos360-net]
+    healthcheck:
       test: ["CMD-SHELL", "rabbitmqctl cluster_status | grep -q 'rabbit@rabbitmq1'"]
       interval: 10s
       timeout: 10s
@@ -283,22 +308,12 @@ services:
     networks: [pedidos360-net]
     restart: "no"
 
-  # Kafka UI: administración visual de brokers, topics, particiones, offsets, lag y consumidores.
-  kafka-ui:
-    image: provectuslabs/kafka-ui:v0.7.2
-    depends_on:
-      - kafka1
-      - kafka2
-      - kafka3
-    environment:
-      KAFKA_CLUSTERS_0_NAME: pedidos360
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
-    ports:
-      - "8091:8080"
-    networks: [pedidos360-net]
+  # Kafka UI vive en su propio compose: docker-compose.kafka-ui.yml (se une a pedidos360-net).
 
   # ===================== Microservicio productor (pedidos + RabbitMQ + Kafka) =====================
   pedidos-service:
+    # Flyway migra al arrancar: si choca con otro servicio migrando la misma base, reintenta.
+    restart: on-failure
     build:
       context: ../../pedidos360-pedidos-service
     environment:
@@ -310,7 +325,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       RABBITMQ_HOST: rabbitmq1
       RABBITMQ_PORT: 5672
-      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672
+      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672,rabbitmq3:5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       KAFKA_BOOTSTRAP_SERVERS: kafka1:29092,kafka2:29093,kafka3:29094
@@ -332,6 +347,8 @@ services:
         condition: service_healthy
 
   productos-service:
+    # Flyway migra al arrancar: si choca con otro servicio migrando la misma base, reintenta.
+    restart: on-failure
     build:
       context: ../../pedidos360-productos-service
     environment:
@@ -356,7 +373,7 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq1
       RABBITMQ_PORT: 5672
-      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672
+      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672,rabbitmq3:5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       # Consumer group de alertas sobre el mismo tópico que analytics (fan-out).
@@ -371,6 +388,9 @@ services:
         condition: service_healthy
       rabbitmq2:
         condition: service_healthy
+      # Las colas quorum se reparten entre los nodos presentes al declararlas: se espera a los 3.
+      rabbitmq3:
+        condition: service_healthy
       kafka1:
         condition: service_healthy
       kafka2:
@@ -384,9 +404,13 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq1
       RABBITMQ_PORT: 5672
-      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672
+      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672,rabbitmq3:5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      # JWT de Keycloak: la API de administración exige rol ADMIN.
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8090/realms/pedidos360}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/pedidos360/protocol/openid-connect/certs}
+      KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-pedidos360-spa}
       JAVA_TOOL_OPTIONS: -Xmx220m
     ports:
       - "8085:8084"
@@ -398,6 +422,8 @@ services:
 
   # ===================== Microservicio de analítica (consumidor Kafka + productor de métricas) =====================
   analytics-service:
+    # Flyway migra al arrancar: si choca con otro servicio migrando la misma base, reintenta.
+    restart: on-failure
     build:
       context: ../../pedidos360-analytics-service
     environment:
@@ -429,6 +455,10 @@ services:
       context: ../../pedidos360-kafka-admin-service
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka1:29092,kafka2:29093,kafka3:29094
+      # JWT de Keycloak: la API de administración exige rol ADMIN.
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8090/realms/pedidos360}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/pedidos360/protocol/openid-connect/certs}
+      KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-pedidos360-spa}
       JAVA_TOOL_OPTIONS: -Xmx220m
     ports:
       - "8087:8087"
@@ -508,4 +538,6 @@ volumes:
 
 networks:
   pedidos360-net:
+    # Nombre fijo: docker-compose.kafka-ui.yml se une a esta red como "external".
+    name: pedidos360-net
     driver: bridge

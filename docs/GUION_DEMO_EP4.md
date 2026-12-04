@@ -1,5 +1,8 @@
 # Guion de Demostración en Vivo — EP4 (Infraestructura Local con Docker Compose)
 
+> 🗂️ **Documento histórico** (EP4): describe el proyecto en esa entrega. El estado actual (RabbitMQ de 3 nodos con colas quorum, Amazon RDS + Flyway, administradores protegidos con JWT) está en el [README](../README.md) y el [CHANGELOG](../CHANGELOG.md).
+
+
 > **Objetivo:** exhibir ante el evaluador el 100% de los criterios EP3/EP4 sobre una
 > infraestructura **100% local** (sin AWS/Azure/GCP), orquestada con Docker Compose.
 >
@@ -225,7 +228,16 @@ docker compose logs -f consumer-service
 Y en la consola de RabbitMQ (`http://localhost:15672` → *Queues*):
 
 - `pedidos360.notificaciones.queue` queda en **0 mensajes** (no se reencola).
-- `pedidos360.notificaciones.dlq` **incrementa** su contador (el mensaje se desvió).
+- `pedidos360.notificaciones.dlq` recibe el mensaje (gráfico *Message rates*) y el monitor de DLQ
+  lo registra y lo mueve a `pedidos360.dlq.archivo`, que **incrementa** su contador. En *Get messages*
+  se ven los encabezados `x-dlq-cola-original`, `x-dlq-motivo` e `x-dlq-intentos`.
+
+En el log del monitor:
+
+```
+[dlq-monitor] MENSAJE EN DLQ dlq=pedidos360.notificaciones.dlq colaOriginal=pedidos360.notificaciones.queue motivo=rejected intentos=1 ...
+[dlq-monitor] ARCHIVADO dlq=pedidos360.notificaciones.dlq -> pedidos360.dlq.archivo
+```
 
 **Qué mostrar:** que el `basicNack(..., requeue=false)` desvía el mensaje a la DLQ a
 través del `x-dead-letter-exchange` (`pedidos360.dlx`), **sin** bucle de redelivery.

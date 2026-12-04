@@ -10,7 +10,7 @@ integran productores, consumidores y el microservicio administrador.
 |------------|----------|-----|
 | Zookeeper | 3 nodos | Coordinación (elección de líder, metadatos). Quorum de 3 → tolera la caída de 1 nodo. |
 | Broker Kafka | 3 brokers | Almacenamiento y réplica de particiones. |
-| Kafka UI | 1 | Administración visual (brokers, tópicos, particiones, offsets, lag, consumidores). |
+| Kafka UI | 1 | Administración visual (brokers, tópicos, particiones, offsets, lag, consumidores). Compose propio: `docker-compose.kafka-ui.yml`. |
 
 Los 3 brokers usan `replication.factor=3` y `min.insync.replicas=2`. Esto significa que
 cada partición tiene 1 líder + 2 réplicas seguidoras distribuidas entre brokers, y que una

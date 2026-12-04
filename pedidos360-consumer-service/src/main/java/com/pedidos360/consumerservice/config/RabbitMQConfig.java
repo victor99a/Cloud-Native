@@ -21,6 +21,11 @@ import org.springframework.context.annotation.Configuration;
  * y {@link Binding} para cada caso de uso (notificaciones, tickets, documentos) y sus
  * respectivas Dead Letter Queues. La lógica de negocio NO se mezcla con esta configuración:
  * los servicios solo consumen interfaces/componentes ya configurados.
+ *
+ * <p>Todas las colas son <b>quorum</b> ({@code x-queue-type=quorum}): RabbitMQ las replica
+ * con Raft en los 3 nodos del clúster y siguen aceptando y entregando mensajes mientras haya
+ * mayoría (2 de 3). Una cola clásica, en cambio, vive en un solo nodo y deja de estar
+ * disponible si ese nodo cae.
  */
 @Configuration
 @EnableConfigurationProperties(RabbitMQProperties.class)
@@ -53,7 +58,7 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue notificacionesQueue() {
-        return QueueBuilder.durable(props.queueNotificaciones())
+        return QueueBuilder.durable(props.queueNotificaciones()).quorum()
                 .deadLetterExchange(props.exchangeDlx())
                 .deadLetterRoutingKey(props.queueNotificacionesDlq())
                 .build();
@@ -61,7 +66,7 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue ticketsQueue() {
-        return QueueBuilder.durable(props.queueTickets())
+        return QueueBuilder.durable(props.queueTickets()).quorum()
                 .deadLetterExchange(props.exchangeDlx())
                 .deadLetterRoutingKey(props.queueTicketsDlq())
                 .build();
@@ -69,7 +74,7 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue documentosQueue() {
-        return QueueBuilder.durable(props.queueDocumentos())
+        return QueueBuilder.durable(props.queueDocumentos()).quorum()
                 .deadLetterExchange(props.exchangeDlx())
                 .deadLetterRoutingKey(props.queueDocumentosDlq())
                 .build();
@@ -79,17 +84,30 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue notificacionesDlq() {
-        return QueueBuilder.durable(props.queueNotificacionesDlq()).build();
+        return QueueBuilder.durable(props.queueNotificacionesDlq()).quorum().build();
     }
 
     @Bean
     public Queue ticketsDlq() {
-        return QueueBuilder.durable(props.queueTicketsDlq()).build();
+        return QueueBuilder.durable(props.queueTicketsDlq()).quorum().build();
     }
 
     @Bean
     public Queue documentosDlq() {
-        return QueueBuilder.durable(props.queueDocumentosDlq()).build();
+        return QueueBuilder.durable(props.queueDocumentosDlq()).quorum().build();
+    }
+
+    /**
+     * Archivo de revisión de mensajes muertos ("parking lot"). El monitor de DLQ
+     * registra cada mensaje y lo mueve aquí, donde queda visible en la consola para
+     * su análisis. Retención de 7 días y tope de 10.000 mensajes para no crecer sin límite.
+     */
+    @Bean
+    public Queue dlqArchivoQueue() {
+        return QueueBuilder.durable(props.queueDlqArchivo()).quorum()
+                .ttl(7 * 24 * 60 * 60 * 1000)
+                .maxLength(10_000)
+                .build();
     }
 
     // ===== Bindings: exchange topic =====

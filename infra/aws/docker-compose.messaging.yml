@@ -1,7 +1,8 @@
 # =============================================================================
 # Host "messaging" (EC2 t3.large) — plataforma de mensajería y streaming.
-#   - Clúster Apache Kafka: 3 Zookeeper (quorum) + 3 brokers + Kafka UI.
-#   - Clúster RabbitMQ de 2 nodos.
+#   - Clúster Apache Kafka: 3 Zookeeper (quorum) + 3 brokers.
+#     Kafka UI se levanta aparte con docker-compose.kafka-ui.yml (misma red).
+#   - Clúster RabbitMQ de 3 nodos (colas quorum replicadas en los 3).
 # Los microservicios corren en el host "apps" y se conectan por la IP privada
 # de este host (variable MESSAGING_HOST en .env).
 #
@@ -145,18 +146,7 @@ services:
       BOOTSTRAP_SERVERS: kafka1:29092
     restart: "no"
 
-  kafka-ui:
-    image: provectuslabs/kafka-ui:v0.7.2
-    depends_on: [kafka1, kafka2, kafka3]
-    environment:
-      KAFKA_CLUSTERS_0_NAME: pedidos360-aws
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
-      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper1:2181
-      JAVA_OPTS: "-Xmx256m"
-    ports: ["8091:8080"]
-    restart: unless-stopped
-
-  # ===================== Clúster RabbitMQ (2 nodos) =====================
+  # ===================== Clúster RabbitMQ (3 nodos) =====================
   rabbitmq1:
     image: rabbitmq:3.13-management
     hostname: rabbitmq1
@@ -192,6 +182,30 @@ services:
       timeout: 10s
       retries: 30
     restart: unless-stopped
+
+  rabbitmq3:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq3
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_NODENAME: rabbit@rabbitmq3
+    volumes: ["../apps/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/10-cluster.conf:ro"]
+    ports: ["5674:5672", "15674:15672"]
+    depends_on:
+      rabbitmq2: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmqctl cluster_status | grep -q 'rabbit@rabbitmq1'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+# Red con nombre fijo: docker-compose.kafka-ui.yml se une a ella como "external".
+networks:
+  default:
+    name: pedidos360-messaging-net
 
 volumes:
   zookeeper1-data:

@@ -7,6 +7,15 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
+# Validación del JWT del IDaaS (Keycloak en local; Cognito en AWS reutiliza estas variables).
+# Toda la API exige un access token con rol ADMIN.
+app:
+  security:
+    keycloak:
+      issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8090/realms/pedidos360}
+      jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8090/realms/pedidos360/protocol/openid-connect/certs}
+      audience: ${KEYCLOAK_AUDIENCE:pedidos360-spa}
+
 management:
   endpoints:
     web:
