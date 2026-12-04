@@ -26,6 +26,10 @@
   y exigen rol `ADMIN` en toda su API: 401 sin token, 403 con otro rol. Solo `/actuator/health` es público.
 
 ### Mensajería
+- `deploy.sh` actualiza despliegues existentes sin romper el clúster: recrea en `pedidos360-messaging-net` los
+  contenedores que quedaron en la red antigua, une `rabbitmq3` a mano si el peer discovery falla y detiene el
+  `consumer-service` anterior antes de borrar las colas clásicas (si no, las volvía a declarar como clásicas).
+  Validado en AWS: 7 colas quorum en 3 nodos; con `rabbitmq1` detenido los pedidos se siguen procesando.
 - **Kafka UI** pasa a su propio docker-compose (`docker-compose.kafka-ui.yml`, local y AWS), unido como red
   externa al clúster de 3 ZK + 3 brokers; `deploy.sh` la levanta en el host messaging.
 - **Monitor de DLQ** (`DeadLetterQueueMonitor`): registra cada mensaje muerto con el contexto de `x-death` y lo
