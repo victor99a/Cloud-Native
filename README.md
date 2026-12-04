@@ -130,7 +130,7 @@ dominio) · `repository` / `entity` (JPA) · `dto` · `config` · `messaging` o 
 | `kafka-ui` | Consola de Kafka | 8080 | **8091** |
 | `rabbitmq1` / `rabbitmq2` | Consola RabbitMQ | 15672 | **15672** / **15673** |
 | `kafka1..3` | Brokers | 9092..9094 | 9092..9094 |
-| `postgres` | Base de datos | 5432 | 5433 |
+| `postgres` | Base de datos (solo local; en AWS es Amazon RDS) | 5432 | 5433 |
 
 ---
 
@@ -591,8 +591,8 @@ flowchart TB
             FE["frontend :4200"]
             SGW["gateway :8080"]
             SVC["bff + 6 microservicios"]
-            PG[("PostgreSQL")]
         end
+        PG[("🗄️ Amazon RDS for PostgreSQL<br/>pedidos360-db · privada · TLS")]
         subgraph MSG["EC2 pedidos360-messaging · t3.large · IP elástica"]
             KAF[("Kafka 3 ZK + 3 brokers")]
             KUI["Kafka UI :8091"]
@@ -605,7 +605,7 @@ flowchart TB
     APIGW --> FE
     APIGW -- "solo JWT válido<br/>+ X-Origin-Verify" --> SGW
     APIGW -. "JWKS" .-> COG
-    SGW --> SVC --> PG
+    SGW --> SVC -- "5432 solo desde las EC2<br/>esquema versionado con Flyway" --> PG
     SVC -- "IP privada" --> KAF & RAB
     KUI --- KAF
 ```
@@ -616,7 +616,8 @@ flowchart TB
 | Validación del JWT en 3 capas | Defensa en profundidad; llamar directo a la EC2 responde 403 |
 | 2 EC2 con IP elástica | Límite de tamaño del Learner Lab; IPs fijas entre sesiones |
 | Brokers por IP privada | Kafka y RabbitMQ no quedan expuestos a Internet |
-| PostgreSQL en la EC2 de apps | Decisión del equipo (contenedor con volumen persistente) |
+| Amazon RDS for PostgreSQL | Base de datos cloud administrada: privada (SG solo desde las EC2), cifrada y con TLS |
+| Esquema con Flyway (`db/migration`) | Migraciones versionadas por servicio; Hibernate solo valida (`ddl-auto: validate`) |
 | `/config.json` en tiempo de ejecución | La misma imagen del frontend sirve para cualquier cuenta |
 
 ```bash
