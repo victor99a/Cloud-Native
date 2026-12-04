@@ -299,6 +299,8 @@ services:
 
   # ===================== Microservicio productor (pedidos + RabbitMQ + Kafka) =====================
   pedidos-service:
+    # Flyway migra al arrancar: si choca con otro servicio migrando la misma base, reintenta.
+    restart: on-failure
     build:
       context: ../../pedidos360-pedidos-service
     environment:
@@ -332,6 +334,8 @@ services:
         condition: service_healthy
 
   productos-service:
+    # Flyway migra al arrancar: si choca con otro servicio migrando la misma base, reintenta.
+    restart: on-failure
     build:
       context: ../../pedidos360-productos-service
     environment:
@@ -398,6 +402,8 @@ services:
 
   # ===================== Microservicio de analítica (consumidor Kafka + productor de métricas) =====================
   analytics-service:
+    # Flyway migra al arrancar: si choca con otro servicio migrando la misma base, reintenta.
+    restart: on-failure
     build:
       context: ../../pedidos360-analytics-service
     environment:

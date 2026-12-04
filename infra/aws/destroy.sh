@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # Elimina TODA la infraestructura de Pedidos360 creada por deploy.sh en la cuenta
-# actual (EC2, IPs elásticas, security group, API Gateway y Cognito).
+# actual (EC2, IPs elásticas, RDS, security groups, API Gateway y Cognito).
 #
 # Uso:  bash infra/aws/destroy.sh            (pide confirmación)
 #       PREFIX=otro bash infra/aws/destroy.sh
@@ -20,6 +20,15 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 if [ "${YES:-0}" != "1" ]; then
   read -r -p "Se eliminará TODO lo de '$PREFIX' en la cuenta $ACCOUNT. ¿Continuar? (si/no) " answer
   [ "$answer" = "si" ] || { echo "Cancelado."; exit 0; }
+fi
+
+# Se inicia primero porque borrar una RDS tarda varios minutos; se espera más abajo.
+echo "==> Amazon RDS"
+DB_ID="$PREFIX-db"
+if aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then
+  aws rds delete-db-instance --db-instance-identifier "$DB_ID" --skip-final-snapshot --delete-automated-backups >/dev/null 2>&1 || true
+  echo "    - eliminando RDS $DB_ID (sin snapshot final)"
+  RDS_DELETING=1
 fi
 
 echo "==> API Gateway"
@@ -50,7 +59,15 @@ if [ -n "$IDS" ]; then
   aws ec2 wait instance-terminated --instance-ids $IDS
 fi
 
-echo "==> Security group"
+if [ "${RDS_DELETING:-0}" = "1" ]; then
+  echo "==> Esperando que termine el borrado de la RDS..."
+  aws rds wait db-instance-deleted --db-instance-identifier "$DB_ID"
+fi
+
+echo "==> Security groups"
+# El de RDS va primero: tiene una regla que referencia al SG de las EC2.
+RDS_SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values="$PREFIX-rds-sg" --query 'SecurityGroups[0].GroupId' --output text)
+none "$RDS_SG" || { aws ec2 delete-security-group --group-id "$RDS_SG"; echo "    - $RDS_SG"; }
 SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values="$PREFIX-sg" --query 'SecurityGroups[0].GroupId' --output text)
 none "$SG" || { aws ec2 delete-security-group --group-id "$SG"; echo "    - $SG"; }
 

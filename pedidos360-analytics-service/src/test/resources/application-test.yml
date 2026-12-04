@@ -1,11 +1,17 @@
-# Configuración de test: H2 en memoria (sin PostgreSQL ni Kafka reales).
+# H2 en memoria en modo PostgreSQL: los tests corren las MISMAS migraciones Flyway
+# que producción y Hibernate valida que el esquema resultante calce con las entidades.
 spring:
   datasource:
-    url: jdbc:h2:mem:analyticstest;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:analyticstest;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     username: sa
     password:
     driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
