@@ -375,11 +375,26 @@ EOF
   done
   ok "Código y .env distribuidos"
 
-  rssh "$MSG_IP" 'cd ~/pedidos360/infra/aws && docker compose -f docker-compose.messaging.yml --env-file .env up -d --remove-orphans >/tmp/up.log 2>&1 || { tail -20 /tmp/up.log; exit 1; }'
+  # Migración de red: los despliegues anteriores usaban la red por defecto del proyecto
+  # (aws_default). Compose no recrea un contenedor solo porque cambió el nombre de la red, y
+  # quedaría el clúster partido entre dos redes (los nodos no se resuelven por nombre). Si algún
+  # contenedor no está en pedidos360-messaging-net, se recrean todos (los volúmenes se conservan).
+  rssh "$MSG_IP" 'cd ~/pedidos360/infra/aws
+    dc() { docker compose -f docker-compose.messaging.yml --env-file .env "$@"; }
+    extra=""
+    for c in $(dc ps -aq); do
+      docker inspect -f "{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}" "$c" \
+        | grep -q pedidos360-messaging-net || extra="--force-recreate"
+    done
+    [ -n "$extra" ] && echo "    - red antigua detectada: se recrean los contenedores en pedidos360-messaging-net"
+    dc up -d --remove-orphans $extra >/tmp/up.log 2>&1 || { tail -20 /tmp/up.log; exit 1; }'
 
   # Colas quorum: si quedó una cola CLÁSICA con el mismo nombre (despliegue anterior), declararla
   # como quorum falla (PRECONDITION_FAILED). Se espera el clúster de 3 nodos y se eliminan solo
   # las colas clásicas de pedidos360; consumer-service las vuelve a declarar como quorum.
+  # Antes se detiene el consumer-service que esté corriendo: si es la versión anterior, al
+  # reconectarse volvería a declarar las colas como clásicas. El paso de apps lo reconstruye.
+  rssh "$APPS_IP" 'cd ~/pedidos360/infra/aws 2>/dev/null && docker compose -f docker-compose.apps.yml --env-file .env stop consumer-service >/dev/null 2>&1 || true'
   rssh "$MSG_IP" 'bash -s' <<'EOS' || die "RabbitMQ: el clúster de 3 nodos no quedó listo"
 set -e
 cd ~/pedidos360/infra/aws
@@ -387,6 +402,13 @@ rmq() { docker compose -f docker-compose.messaging.yml --env-file .env exec -T "
 for i in $(seq 1 60); do
   rmq rabbitmq3 rabbitmqctl -q cluster_status 2>/dev/null | grep -q 'rabbit@rabbitmq1' && break
   [ "$i" = 60 ] && exit 1
+  # Si el peer discovery no lo unió (arrancó solo y formó su propio clúster), se une a mano.
+  # rabbitmq3 es el nodo nuevo: aún no tiene colas propias que perder.
+  if [ "$i" = 24 ] && rmq rabbitmq3 rabbitmqctl -q status >/dev/null 2>&1; then
+    echo "    - rabbitmq3 no se unió solo: join_cluster manual con rabbit@rabbitmq1"
+    rmq rabbitmq3 rabbitmqctl -q stop_app && rmq rabbitmq3 rabbitmqctl -q reset \
+      && rmq rabbitmq3 rabbitmqctl -q join_cluster rabbit@rabbitmq1; rmq rabbitmq3 rabbitmqctl -q start_app || true
+  fi
   sleep 5
 done
 rmq rabbitmq1 rabbitmqctl -q list_queues --no-table-headers name type \
