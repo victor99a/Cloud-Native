@@ -238,6 +238,7 @@ la firma deja de coincidir → 401.
 | `POST /api/pedidos` | 401 | 201 | 201 |
 | `PATCH /api/pedidos/{id}/estado`, `DELETE /api/pedidos/{id}` | 401 | **403** | 200 / 204 |
 | `POST/PUT/DELETE /api/productos` | 401 | **403** | 2xx |
+| Administradores: `admin-service` (`/api/v1/admin/**`) y `kafka-admin-service` (`/api/v1/kafka/**`) | 401 | **403** | **403** (`operador`) / 2xx (`admin`) |
 
 En el frontend, los **guards** por rol ocultan las vistas que el usuario no puede usar; el backend
 igualmente lo hace cumplir (la seguridad nunca depende solo del frontend).
@@ -369,6 +370,10 @@ stateDiagram-v2
 | Crear / eliminar binding | `POST /api/v1/admin/bindings` · `DELETE /api/v1/admin/bindings` |
 
 Usa `AmqpAdmin` (abstracción de Spring AMQP); entradas inválidas (nombre vacío, tipo desconocido) → 400.
+
+**Seguridad:** toda la API exige un *access token* del IDaaS con rol `ADMIN` (Keycloak `realm_access.roles`
+o Cognito `cognito:groups`). Se valida igual que en el gateway y el BFF: firma (JWKS), `issuer`, `audience`
+y que no sea un ID token. Sin token → 401; otro rol → 403. Solo `/actuator/health` es público.
 
 ---
 
@@ -580,6 +585,8 @@ grupos en `application.yml` (prefijo `pedidos360.kafka`).
 | Consumer groups: listar / detalle / offsets + **lag** | `GET /api/v1/kafka/consumer-groups[/{id}[/offsets]]` |
 | Reset de offsets (earliest/latest) · eliminar grupo | `POST …/{id}/offsets/reset` · `DELETE …/{id}` |
 
+**Seguridad:** igual que `admin-service`: access token del IDaaS con rol `ADMIN` (401 sin token, 403 con otro rol).
+
 ### 6.8 Observabilidad
 
 - **Kafka UI** (`:8091`, compose propio `docker-compose.kafka-ui.yml`): *Brokers* (3 en línea), *Topics* (particiones, réplicas, configuración,
@@ -700,15 +707,22 @@ en la EC2 correspondiente.
 4. DLQ: en la consola, *Queues → pedidos360.notificaciones.queue → Publish message* con cuerpo vacío
    → pasa por `pedidos360.notificaciones.dlq` y queda en `pedidos360.dlq.archivo`; en el log se ve
    `IRRECUPERABLE -> DLQ` (consumidor) y `[dlq-monitor] MENSAJE EN DLQ … motivo=rejected` (monitor).
-5. Admin:
+5. Admin (requiere un access token con rol `ADMIN`):
 
 ```bash
-curl -X POST   http://localhost:8085/api/v1/admin/queues    -H "Content-Type: application/json" -d '{"name":"demo.queue"}'
-curl -X POST   http://localhost:8085/api/v1/admin/exchanges -H "Content-Type: application/json" -d '{"name":"demo.exchange","type":"direct"}'
-curl -X POST   http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
-curl -X DELETE http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
-curl -X DELETE http://localhost:8085/api/v1/admin/exchanges/demo.exchange
-curl -X DELETE http://localhost:8085/api/v1/admin/queues/demo.queue
+# Token del usuario admin (Keycloak local; en AWS: aws cognito-idp initiate-auth, ver CREDENCIALES_DEMO)
+TOKEN=$(curl -s http://localhost:8090/realms/pedidos360/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=pedidos360-spa -d username=admin -d password=admin123 \
+  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+AUTH="Authorization: Bearer $TOKEN"
+curl -i http://localhost:8085/api/v1/admin/queues/x -X DELETE      # sin token -> 401
+
+curl -H "$AUTH" -X POST   http://localhost:8085/api/v1/admin/queues    -H "Content-Type: application/json" -d '{"name":"demo.queue"}'
+curl -H "$AUTH" -X POST   http://localhost:8085/api/v1/admin/exchanges -H "Content-Type: application/json" -d '{"name":"demo.exchange","type":"direct"}'
+curl -H "$AUTH" -X POST   http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
+curl -H "$AUTH" -X DELETE http://localhost:8085/api/v1/admin/bindings  -H "Content-Type: application/json" -d '{"queue":"demo.queue","exchange":"demo.exchange","routingKey":"demo"}'
+curl -H "$AUTH" -X DELETE http://localhost:8085/api/v1/admin/exchanges/demo.exchange
+curl -H "$AUTH" -X DELETE http://localhost:8085/api/v1/admin/queues/demo.queue
 ```
 
 ### Kafka
@@ -728,17 +742,17 @@ echo 'PED-X:esto no es json' | docker compose exec -T kafka1 kafka-console-produ
 docker compose logs analytics-service | grep "dlt-monitor"
 ```
 
-6. Admin:
+6. Admin (mismo `$AUTH` del paso 5 de RabbitMQ):
 
 ```bash
-curl -X POST http://localhost:8087/api/v1/kafka/topics -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST http://localhost:8087/api/v1/kafka/topics -H "Content-Type: application/json" \
   -d '{"name":"demo.topic","partitions":3,"replicas":3}'
-curl -X PUT  http://localhost:8087/api/v1/kafka/topics/demo.topic/configs -H "Content-Type: application/json" \
+curl -H "$AUTH" -X PUT  http://localhost:8087/api/v1/kafka/topics/demo.topic/configs -H "Content-Type: application/json" \
   -d '{"configs":{"retention.ms":"7200000"}}'
-curl -X POST http://localhost:8087/api/v1/kafka/topics/demo.topic/partitions -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST http://localhost:8087/api/v1/kafka/topics/demo.topic/partitions -H "Content-Type: application/json" \
   -d '{"totalPartitions":6}'
-curl http://localhost:8087/api/v1/kafka/consumer-groups/pedidos360-analytics-group/offsets
-curl -X DELETE http://localhost:8087/api/v1/kafka/topics/demo.topic
+curl -H "$AUTH" http://localhost:8087/api/v1/kafka/consumer-groups/pedidos360-analytics-group/offsets
+curl -H "$AUTH" -X DELETE http://localhost:8087/api/v1/kafka/topics/demo.topic
 ```
 
 ---

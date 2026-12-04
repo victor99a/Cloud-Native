@@ -65,7 +65,7 @@ services:
     <<: *java-service
     build: { context: ../../pedidos360-admin-service }
     environment:
-      <<: *rabbit-env
+      <<: [*rabbit-env, *jwt-env]   # API de administración: JWT de Cognito con grupo ADMIN
       JAVA_TOOL_OPTIONS: -Xmx220m
     ports: ["8085:8084"]
 
@@ -83,6 +83,7 @@ services:
     <<: *java-service
     build: { context: ../../pedidos360-kafka-admin-service }
     environment:
+      <<: *jwt-env                  # API de administración: JWT de Cognito con grupo ADMIN
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
       JAVA_TOOL_OPTIONS: -Xmx220m
     ports: ["8087:8087"]
