@@ -98,9 +98,10 @@ Cloud-Native/
 ├── pedidos360-kafka-admin-service/ Administrador Kafka (tópicos, configs, consumer groups)
 ├── infra/
 │   ├── apps/                       docker-compose local (todo el stack) + scripts Kafka/RabbitMQ
+│   │   ├── docker-compose.kafka-ui.yml  Kafka UI (compose propio, se une a pedidos360-net)
 │   │   ├── kafka/create-topics.sh  creación idempotente de tópicos (contenedor kafka-init)
 │   │   └── rabbitmq/               configuración del clúster de 2 nodos
-│   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2
+│   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2 + Kafka UI
 │   └── keycloak/realm-export.json  realm local (usuarios, roles, cliente SPA)
 ├── docs/                           guías, despliegue, arquitectura Kafka, diagramas
 ├── CHANGELOG.md                    versiones (v1.0.0 → v1.3.1)
@@ -564,7 +565,7 @@ grupos en `application.yml` (prefijo `pedidos360.kafka`).
 
 ### 6.8 Observabilidad
 
-- **Kafka UI** (`:8091`): *Brokers* (3 en línea), *Topics* (particiones, réplicas, configuración,
+- **Kafka UI** (`:8091`, compose propio `docker-compose.kafka-ui.yml`): *Brokers* (3 en línea), *Topics* (particiones, réplicas, configuración,
   mensajes), *Consumers* (miembros, particiones asignadas, offsets y **lag** por grupo).
 - **CLI** (dentro de un broker):
 
@@ -639,7 +640,11 @@ Al terminar, `deploy.sh` imprime la URL, los usuarios y las IPs. Detalle:
 cd infra/apps
 cp .env.example .env          # los valores por defecto funcionan en local
 docker compose up --build     # stack completo: IDaaS, mensajería, 8 servicios y frontend
+docker compose -f docker-compose.kafka-ui.yml up -d   # Kafka UI en http://localhost:8091
 ```
+
+Kafka UI es un proyecto Compose aparte (`pedidos360-kafka-ui`) que se une a la red
+`pedidos360-net` del stack: se levanta y se baja sin tocar el clúster Kafka.
 
 Abrir `http://localhost:4200` e iniciar sesión con un usuario de
 [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) (Keycloak importa el realm al arrancar).
