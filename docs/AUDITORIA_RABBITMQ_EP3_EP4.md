@@ -1,5 +1,8 @@
 # Informe de Auditoría — Mensajería Asíncrona RabbitMQ (Pedidos360)
 
+> 🗂️ **Documento histórico** (EP3/EP4): describe el proyecto en esa entrega. El estado actual (RabbitMQ de 3 nodos con colas quorum, Amazon RDS + Flyway, administradores protegidos con JWT) está en el [README](../README.md) y el [CHANGELOG](../CHANGELOG.md).
+
+
 **Fecha:** 15 de octubre de 2026
 **Alcance:** `pedidos360-consumer-service`, `pedidos360-pedidos-service` (productor), `pedidos360-admin-service`, `infra/apps/docker-compose.yml`, BFF y frontend.
 **Criterio:** Rúbricas EP3 (indicadores RabbitMQ) y EP4 (infraestructura/despliegue) de Duoc UC.

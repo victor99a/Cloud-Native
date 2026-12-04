@@ -1,5 +1,8 @@
 # Guion de Demostración en Vivo — EP4 (Infraestructura Local con Docker Compose)
 
+> 🗂️ **Documento histórico** (EP4): describe el proyecto en esa entrega. El estado actual (RabbitMQ de 3 nodos con colas quorum, Amazon RDS + Flyway, administradores protegidos con JWT) está en el [README](../README.md) y el [CHANGELOG](../CHANGELOG.md).
+
+
 > **Objetivo:** exhibir ante el evaluador el 100% de los criterios EP3/EP4 sobre una
 > infraestructura **100% local** (sin AWS/Azure/GCP), orquestada con Docker Compose.
 >
