@@ -2,6 +2,14 @@
 
 ## Sin publicar
 
+### Mensajería
+- **Kafka UI** pasa a su propio docker-compose (`docker-compose.kafka-ui.yml`, local y AWS), unido como red
+  externa al clúster de 3 ZK + 3 brokers; `deploy.sh` la levanta en el host messaging.
+- **Monitor de DLQ** (`DeadLetterQueueMonitor`): registra cada mensaje muerto con el contexto de `x-death` y lo
+  archiva en `pedidos360.dlq.archivo` (7 días) para su revisión.
+- **RabbitMQ de 3 nodos con colas quorum**: todas las colas (negocio, DLQ y archivo) se replican con Raft en los
+  3 nodos y toleran la caída de cualquiera. `deploy.sh` elimina las colas clásicas de despliegues anteriores.
+
 ### Base de datos cloud
 - En AWS la base de datos pasa a **Amazon RDS for PostgreSQL** (`pedidos360-db`, `db.t3.micro`, privada,
   cifrada, conexión con TLS `sslmode=require`), en lugar del contenedor PostgreSQL de la EC2 de apps.

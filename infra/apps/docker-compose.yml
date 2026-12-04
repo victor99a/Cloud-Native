@@ -18,7 +18,9 @@ services:
       timeout: 5s
       retries: 10
 
-  # ===================== Clúster RabbitMQ (2 nodos) =====================
+  # ===================== Clúster RabbitMQ (3 nodos) =====================
+  # 3 nodos: las colas quorum (Raft) replican cada cola en los 3 y siguen operando
+  # con mayoría (2 de 3), es decir, toleran la caída de 1 nodo sin perder mensajes.
   rabbitmq1:
     image: rabbitmq:3.13-management
     hostname: rabbitmq1
@@ -58,6 +60,29 @@ services:
     networks: [pedidos360-net]
     healthcheck:
       # El nodo 2 solo está "healthy" si forma parte real del clúster con el nodo 1.
+      test: ["CMD-SHELL", "rabbitmqctl cluster_status | grep -q 'rabbit@rabbitmq1'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  rabbitmq3:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq3
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE:-pedidos360-erlang-cookie}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_NODENAME: rabbit@rabbitmq3
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/10-cluster.conf:ro
+    ports:
+      - "5674:5672"
+      - "15674:15672"
+    depends_on:
+      rabbitmq2:
+        condition: service_healthy
+    networks: [pedidos360-net]
+    healthcheck:
       test: ["CMD-SHELL", "rabbitmqctl cluster_status | grep -q 'rabbit@rabbitmq1'"]
       interval: 10s
       timeout: 10s
@@ -300,7 +325,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       RABBITMQ_HOST: rabbitmq1
       RABBITMQ_PORT: 5672
-      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672
+      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672,rabbitmq3:5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       KAFKA_BOOTSTRAP_SERVERS: kafka1:29092,kafka2:29093,kafka3:29094
@@ -348,7 +373,7 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq1
       RABBITMQ_PORT: 5672
-      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672
+      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672,rabbitmq3:5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       # Consumer group de alertas sobre el mismo tópico que analytics (fan-out).
@@ -363,6 +388,9 @@ services:
         condition: service_healthy
       rabbitmq2:
         condition: service_healthy
+      # Las colas quorum se reparten entre los nodos presentes al declararlas: se espera a los 3.
+      rabbitmq3:
+        condition: service_healthy
       kafka1:
         condition: service_healthy
       kafka2:
@@ -376,7 +404,7 @@ services:
     environment:
       RABBITMQ_HOST: rabbitmq1
       RABBITMQ_PORT: 5672
-      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672
+      RABBITMQ_ADDRESSES: rabbitmq1:5672,rabbitmq2:5672,rabbitmq3:5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       JAVA_TOOL_OPTIONS: -Xmx220m

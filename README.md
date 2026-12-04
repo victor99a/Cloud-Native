@@ -10,7 +10,7 @@ Proyecto académico **DSY1107 — Duoc UC** (EP5: encargo de código · EP6: pre
 |---|---|---|
 | **IDaaS** | Keycloak (realm `pedidos360`) | **Amazon Cognito** (User Pool `pedidos360-tenant`) |
 | **API Manager** | Spring Cloud Gateway | **Amazon API Gateway** (JWT authorizer) + Spring Cloud Gateway |
-| **Mensajería** | RabbitMQ 2 nodos + Kafka 3 ZK / 3 brokers | Igual, en una EC2 dedicada |
+| **Mensajería** | RabbitMQ 3 nodos (colas quorum) + Kafka 3 ZK / 3 brokers | Igual, en una EC2 dedicada |
 | **Cómo se levanta** | `docker compose up --build` en `infra/apps` | `bash infra/aws/deploy.sh` (un comando) |
 
 > 🔑 **Usuarios de prueba:** [`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md) ·
@@ -51,7 +51,7 @@ flowchart LR
         KADM["kafka-admin-service"]
     end
 
-    RAB[("🐰 RabbitMQ<br/>2 nodos")]
+    RAB[("🐰 RabbitMQ<br/>3 nodos · quorum")]
     KAF[("🚀 Kafka<br/>3 ZK + 3 brokers")]
     DB[("PostgreSQL")]
 
@@ -100,7 +100,7 @@ Cloud-Native/
 │   ├── apps/                       docker-compose local (todo el stack) + scripts Kafka/RabbitMQ
 │   │   ├── docker-compose.kafka-ui.yml  Kafka UI (compose propio, se une a pedidos360-net)
 │   │   ├── kafka/create-topics.sh  creación idempotente de tópicos (contenedor kafka-init)
-│   │   └── rabbitmq/               configuración del clúster de 2 nodos
+│   │   └── rabbitmq/               configuración del clúster de 3 nodos
 │   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2 + Kafka UI
 │   └── keycloak/realm-export.json  realm local (usuarios, roles, cliente SPA)
 ├── docs/                           guías, despliegue, arquitectura Kafka, diagramas
@@ -129,7 +129,7 @@ dominio) · `repository` / `entity` (JPA) · `dto` · `config` · `messaging` o 
 | `kafka-admin-service` | Admin Kafka (REST) | 8087 | **8087** |
 | `keycloak` | IDaaS local | 8080 | **8090** |
 | `kafka-ui` | Consola de Kafka | 8080 | **8091** |
-| `rabbitmq1` / `rabbitmq2` | Consola RabbitMQ | 15672 | **15672** / **15673** |
+| `rabbitmq1` / `rabbitmq2` / `rabbitmq3` | Consola RabbitMQ | 15672 | **15672** / **15673** / **15674** |
 | `kafka1..3` | Brokers | 9092..9094 | 9092..9094 |
 | `postgres` | Base de datos (solo local; en AWS es Amazon RDS) | 5432 | 5433 |
 
@@ -250,25 +250,32 @@ RabbitMQ se usa para **trabajos que deben completarse una vez y confirmarse** (n
 un ticket, generar un documento). Cada mensaje se confirma manualmente y, si no se puede procesar,
 termina en una **Dead Letter Queue** en vez de perderse o bloquear la cola.
 
-### 5.1 Clúster de 2 nodos
+### 5.1 Clúster de 3 nodos con colas quorum
 
 ```mermaid
 flowchart LR
     subgraph CL["Clúster RabbitMQ (misma Erlang cookie)"]
         R1[("rabbit@rabbitmq1<br/>AMQP :5672 · UI :15672")]
         R2[("rabbit@rabbitmq2<br/>AMQP :5673 · UI :15673")]
-        R1 <-- "metadatos replicados:<br/>exchanges, colas, bindings, usuarios" --> R2
+        R3[("rabbit@rabbitmq3<br/>AMQP :5674 · UI :15674")]
+        R1 <-- "Raft: cada cola quorum<br/>replicada en los 3" --> R2
+        R2 <--> R3
+        R3 <--> R1
     end
     P["pedidos-service"] -- "RABBITMQ_ADDRESSES<br/>nodo al azar" --> CL
     C["consumer-service"] --> CL
     A["admin-service"] --> CL
 ```
 
-- `rabbitmq2` se une al clúster de `rabbitmq1` al arrancar (`cluster_formation` en `infra/apps/rabbitmq`).
-- Los servicios conocen **ambos nodos** (`spring.rabbitmq.addresses`) y reparten sus conexiones al azar
-  (`address-shuffle-mode: random`); si un nodo cae, reconectan al otro.
-- Limitación conocida: las colas son *classic* y residen en `rabbitmq1`. Para que sobrevivan a la
-  caída de ese nodo se requieren colas *quorum*, que necesitan al menos 3 nodos.
+- `rabbitmq2` y `rabbitmq3` se unen al clúster de `rabbitmq1` al arrancar (`cluster_formation` en
+  `infra/apps/rabbitmq`).
+- Los servicios conocen **los 3 nodos** (`spring.rabbitmq.addresses`) y reparten sus conexiones al azar
+  (`address-shuffle-mode: random`); si un nodo cae, reconectan a otro.
+- **Colas quorum** (`x-queue-type=quorum`): las 3 colas de negocio, las 3 DLQ y el archivo se
+  replican con Raft en los 3 nodos. Con mayoría (2 de 3) la cola sigue aceptando y entregando
+  mensajes, así que la caída de **cualquier** nodo no detiene el flujo ni pierde mensajes
+  confirmados. El DLX, el ACK manual y el reintento único (`redelivered`) funcionan igual.
+- `admin-service` puede crear colas quorum enviando `"arguments": {"x-queue-type": "quorum"}`.
 
 ### 5.2 Topología: exchanges, colas y DLQ
 
@@ -607,7 +614,7 @@ flowchart TB
         subgraph MSG["EC2 pedidos360-messaging · t3.large · IP elástica"]
             KAF[("Kafka 3 ZK + 3 brokers")]
             KUI["Kafka UI :8091"]
-            RAB[("RabbitMQ 2 nodos")]
+            RAB[("RabbitMQ 3 nodos · quorum")]
         end
     end
     U -- "login OIDC + PKCE" --> COG
@@ -684,7 +691,10 @@ en la EC2 correspondiente.
 
 ### RabbitMQ
 
-1. Clúster: `docker compose exec rabbitmq1 rabbitmq-diagnostics cluster_status` → 2 nodos.
+1. Clúster: `docker compose exec rabbitmq1 rabbitmq-diagnostics cluster_status` → 3 nodos.
+   Colas: `docker compose exec rabbitmq1 rabbitmqctl list_queues name type members` → `quorum` con 3 miembros.
+   Tolerancia a fallos: `docker compose stop rabbitmq1` → crear un pedido sigue llegando a los
+   consumidores → `docker compose start rabbitmq1`.
 2. Topología: consola `http://localhost:15672` → *Exchanges* (topic, direct, dlx) y *Queues* (3 + 3 DLQ + `pedidos360.dlq.archivo`).
 3. Flujo: crear un pedido y ver `PROCESADO_OK` en `docker compose logs consumer-service`.
 4. DLQ: en la consola, *Queues → pedidos360.notificaciones.queue → Publish message* con cuerpo vacío

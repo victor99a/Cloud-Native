@@ -13,7 +13,7 @@ Navegador ──HTTPS──► Amazon Cognito (User Pool "pedidos360-tenant")   
 
 EC2 "pedidos360-apps"      (t3.large) : 8 microservicios Spring Boot + frontend
 Amazon RDS "pedidos360-db" (db.t3.micro): PostgreSQL 16 administrado, privado, cifrado, TLS  ◄── BD cloud
-EC2 "pedidos360-messaging" (t3.large) : 3 Zookeeper + 3 brokers Kafka + Kafka UI + RabbitMQ (2 nodos)
+EC2 "pedidos360-messaging" (t3.large) : 3 Zookeeper + 3 brokers Kafka + Kafka UI + RabbitMQ (3 nodos, colas quorum)
 ```
 
 > El Learner Lab limita las instancias a `t3.large` (8 GB), por eso la plataforma se divide en
@@ -82,7 +82,7 @@ Para borrar todo: `bash infra/aws/destroy.sh` (pide confirmación).
 | Tenant IDaaS + usuarios | Consola → Cognito → User pools → `pedidos360-tenant` → Users / Groups. |
 | OAuth 2.0 / OIDC + JWT válido | Botón "Iniciar sesión" → Hosted UI de Cognito → vuelta con `?code=` → token en `Authorization: Bearer`. Decodificar en jwt.io. |
 | Backend y frontend desplegados | Consola EC2 (2 instancias running) + `docker compose ps`. |
-| RabbitMQ 2 nodos en clúster | `http://44.213.34.232:15672` → Overview → Nodes (rabbit@rabbitmq1, rabbit@rabbitmq2). |
+| RabbitMQ 3 nodos en clúster | `http://44.213.34.232:15672` → Overview → Nodes (rabbit@rabbitmq1/2/3); Queues → tipo `quorum`. |
 | 3 colas + DLQ, exchanges direct/topic | RabbitMQ UI → Queues / Exchanges. |
 | docker-compose en la nube | `docker compose -f docker-compose.messaging.yml ps` por SSH. |
 | Kafka UI: 2 tópicos 3×3 | `http://44.213.34.232:8091` → Topics. |
