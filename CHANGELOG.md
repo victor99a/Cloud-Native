@@ -2,6 +2,15 @@
 
 ## Sin publicar
 
+### Entrega EFT (formato solicitado por el docente)
+- `infra/rabbitmq/docker-compose.yml`: compose independiente con el clúster RabbitMQ de 3 nodos.
+- `infra/kafka/docker-compose.yml`: compose independiente con 3 Zookeeper, 3 brokers, `kafka-init` y Kafka UI.
+- README breve en cada carpeta (frontend, los 8 microservicios, `infra/rabbitmq` e `infra/kafka`) y una
+  sección "Inicio rápido" en el README principal con puertos, URLs, comandos y usuarios de prueba.
+- `.env.example` con los usuarios de prueba del IDaaS (Keycloak local; Cognito sin claves reales) y
+  nuevos `.env.example` en `infra/rabbitmq` e `infra/kafka`.
+- `docs/GUIA_DE_ESTUDIO_EP5.pdf` versionado; `presentation/` queda fuera de git (archivos pesados).
+
 ### Documentación
 - `docs/EVIDENCIA_EFT.md`: evidencia de los 12 indicadores de la rúbrica validados en AWS (0 fallas), con 16 capturas
   en `docs/evidencia/` y la salida de la validación sin identificadores de AWS. Los 7 videos están adjuntos al release v1.4.1.

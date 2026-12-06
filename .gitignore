@@ -26,3 +26,6 @@ Thumbs.db
 
 # Contexto local del asistente (no se versiona)
 CLAUDE.md
+
+# Material de la presentación (pptx y videos de cientos de MB): se entrega por AVA, no por git
+presentation/
