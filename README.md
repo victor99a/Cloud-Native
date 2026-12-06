@@ -17,6 +17,74 @@ Proyecto académico **DSY1107 — Duoc UC** (EP5: encargo de código · EP6: pre
 > 📋 **Cambios por versión:** [`CHANGELOG.md`](CHANGELOG.md) ·
 > 🧭 **Estado del proyecto:** [`docs/ESTADO_Y_CONTEXTO.md`](docs/ESTADO_Y_CONTEXTO.md)
 
+## 🚀 Inicio rápido (entrega EFT)
+
+Repositorio único, separado por carpetas. Cada carpeta tiene su propio README breve:
+
+| Carpeta | Qué es |
+|---------|--------|
+| [`pedidos360-frontend/`](pedidos360-frontend/README.md) | **Frontend** Angular 18 |
+| `pedidos360-gateway/`, `pedidos360-bff/`, `pedidos360-*-service/` | **Backend**: 8 microservicios Spring Boot (cada uno con su README) |
+| [`infra/rabbitmq/`](infra/rabbitmq/README.md) | docker-compose del **clúster RabbitMQ** (3 nodos) |
+| [`infra/kafka/`](infra/kafka/README.md) | docker-compose de **Kafka**: 3 Zookeeper + 3 brokers + Kafka UI |
+| `infra/apps/` | docker-compose del **sistema completo** en local |
+| `infra/aws/` | despliegue en **AWS** con un comando |
+
+**Requisitos:** Docker y Docker Compose. Para compilar fuera de Docker: Java 21, Maven 3.9+ y Node 18+.
+
+### Levantar en local
+
+```bash
+# Sistema completo: Keycloak, PostgreSQL, RabbitMQ x3, Zookeeper x3, Kafka x3, 8 microservicios y frontend
+cd infra/apps
+cp .env.example .env
+docker compose up --build -d
+docker compose -f docker-compose.kafka-ui.yml up -d      # Kafka UI
+
+# Solo los clústeres de mensajería, desde la raíz del repo
+# (alternativa al stack completo: no levantar ambos a la vez, comparten puertos)
+docker compose -f infra/rabbitmq/docker-compose.yml up -d   # clúster RabbitMQ
+docker compose -f infra/kafka/docker-compose.yml up -d      # 3 ZK + 3 brokers + Kafka UI
+```
+
+### Levantar en la nube (AWS Learner Lab)
+
+```bash
+bash infra/aws/deploy.sh        # imprime al final la URL de la app, los usuarios y sus claves
+bash infra/aws/destroy.sh       # elimina todos los recursos
+```
+
+### URLs y puertos (local)
+
+| Servicio | URL / puerto |
+|----------|--------------|
+| Frontend | http://localhost:4200 |
+| API Gateway (entrada única al backend) | http://localhost:8080 |
+| IDaaS Keycloak (consola: `admin` / `admin`) | http://localhost:8090 |
+| RabbitMQ (consola, `guest` / `guest`) | http://localhost:15672 · 15673 · 15674 (AMQP 5672 · 5673 · 5674) |
+| Kafka UI | http://localhost:8091 |
+| Brokers Kafka · Zookeeper | 9092 · 9093 · 9094 · 2181 · 2182 · 2183 |
+| Admin RabbitMQ (`admin-service`) | http://localhost:8085/api/v1/admin |
+| Admin Kafka (`kafka-admin-service`) | http://localhost:8087/api/v1/kafka |
+| PostgreSQL | localhost:5433 |
+
+La tabla completa de puertos por microservicio está en la [sección 3](#3-componentes-y-puertos).
+
+### Usuarios de prueba del IDaaS
+
+| Usuario | Rol | Clave local (Keycloak) | Nube (Cognito) |
+|---------|-----|------------------------|----------------|
+| `admin` | ADMIN | `admin123` | la genera `deploy.sh` |
+| `operador` | OPERADOR | `operador123` | la genera `deploy.sh` |
+| `cliente` | CLIENTE | `cliente123` | la genera `deploy.sh` |
+
+Variables de entorno sin credenciales reales: [`infra/apps/.env.example`](infra/apps/.env.example) (local),
+[`infra/aws/.env.example`](infra/aws/.env.example) (nube), [`infra/rabbitmq/.env.example`](infra/rabbitmq/.env.example)
+y [`infra/kafka/.env.example`](infra/kafka/.env.example). Las claves de Cognito se describen en
+[`docs/CREDENCIALES_DEMO.md`](docs/CREDENCIALES_DEMO.md).
+
+---
+
 ## Índice
 
 1. [Vista general](#1-vista-general)
@@ -102,6 +170,8 @@ Cloud-Native/
 │   │   ├── docker-compose.kafka-ui.yml  Kafka UI (compose propio, se une a pedidos360-net)
 │   │   ├── kafka/create-topics.sh  creación idempotente de tópicos (contenedor kafka-init)
 │   │   └── rabbitmq/               configuración del clúster de 3 nodos
+│   ├── rabbitmq/                   compose independiente: solo el clúster RabbitMQ (3 nodos)
+│   ├── kafka/                      compose independiente: 3 Zookeeper + 3 brokers + Kafka UI
 │   ├── aws/                        deploy.sh / destroy.sh + compose de las 2 EC2 + Kafka UI
 │   └── keycloak/realm-export.json  realm local (usuarios, roles, cliente SPA)
 ├── docs/                           guías, despliegue, arquitectura Kafka, diagramas
