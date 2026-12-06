@@ -1,0 +1,213 @@
+# =============================================================================
+# Arquitectura Apache Kafka (compose independiente):
+#   3 nodos Zookeeper (quórum, toleran la caída de 1)
+# + 3 brokers de Kafka (replicación 3, min.insync.replicas 2)
+# + kafka-init (crea los tópicos 3 particiones x 3 réplicas y el Dead Letter Topic)
+# + Kafka UI para administrar brokers, tópicos, mensajes y consumer groups.
+#
+#   cd infra/kafka
+#   docker compose up -d
+#   docker compose ps           # zookeeper1..3 y kafka1..3 "healthy"; kafka-init "exited (0)"
+#   docker compose down -v      # baja todo y borra los datos
+#
+# Kafka UI:  http://localhost:8091
+# Brokers desde el host: localhost:9092, localhost:9093, localhost:9094
+#
+# Para el sistema completo (microservicios incluidos) usar infra/apps/docker-compose.yml
+# (+ docker-compose.kafka-ui.yml). No levantar ambos a la vez: usan los mismos puertos.
+# =============================================================================
+name: pedidos360-kafka
+
+x-zookeeper-common: &zookeeper-common
+  image: confluentinc/cp-zookeeper:7.5.0
+  networks: [kafka-net]
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "echo ruok | nc -w 2 localhost 2181 | grep -q imok"]
+    interval: 10s
+    timeout: 5s
+    retries: 30
+
+x-zookeeper-env: &zookeeper-env
+  ZOOKEEPER_CLIENT_PORT: 2181
+  ZOOKEEPER_TICK_TIME: 2000
+  ZOOKEEPER_INIT_LIMIT: 5
+  ZOOKEEPER_SYNC_LIMIT: 2
+  ZOOKEEPER_SERVERS: "zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888"
+  KAFKA_OPTS: "-Dzookeeper.4lw.commands.whitelist=ruok,stat,mntr,srvr"
+
+x-kafka-common: &kafka-common
+  image: confluentinc/cp-kafka:7.5.0
+  networks: [kafka-net]
+  restart: unless-stopped
+  depends_on:
+    zookeeper1:
+      condition: service_healthy
+    zookeeper2:
+      condition: service_healthy
+    zookeeper3:
+      condition: service_healthy
+
+x-kafka-env: &kafka-env
+  KAFKA_ZOOKEEPER_CONNECT: zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  # Tolerancia a fallos: los tópicos internos se replican en los 3 brokers.
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  # Los tópicos los crea kafka-init (o Kafka UI), no el auto-create.
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_HEAP_OPTS: "-Xmx512m -Xms256m"
+
+services:
+  # ===================== Zookeeper (3 nodos) =====================
+  zookeeper1:
+    <<: *zookeeper-common
+    hostname: zookeeper1
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 1
+    volumes:
+      - zookeeper1-data:/var/lib/zookeeper/data
+      - zookeeper1-log:/var/lib/zookeeper/log
+    ports:
+      - "2181:2181"
+
+  zookeeper2:
+    <<: *zookeeper-common
+    hostname: zookeeper2
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 2
+    volumes:
+      - zookeeper2-data:/var/lib/zookeeper/data
+      - zookeeper2-log:/var/lib/zookeeper/log
+    ports:
+      - "2182:2181"
+
+  zookeeper3:
+    <<: *zookeeper-common
+    hostname: zookeeper3
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 3
+    volumes:
+      - zookeeper3-data:/var/lib/zookeeper/data
+      - zookeeper3-log:/var/lib/zookeeper/log
+    ports:
+      - "2183:2181"
+
+  # ===================== Brokers Kafka (3 nodos) =====================
+  # Listener interno PLAINTEXT (2909X) entre brokers / Kafka UI;
+  # PLAINTEXT_HOST (909X) para clientes que corren en el host.
+  kafka1:
+    <<: *kafka-common
+    hostname: kafka1
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 1
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka1:29092,PLAINTEXT_HOST://localhost:9092
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:29092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  kafka2:
+    <<: *kafka-common
+    hostname: kafka2
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 2
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka2:29093,PLAINTEXT_HOST://localhost:9093
+    ports:
+      - "9093:9093"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:29093 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  kafka3:
+    <<: *kafka-common
+    hostname: kafka3
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 3
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29094,PLAINTEXT_HOST://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka3:29094,PLAINTEXT_HOST://localhost:9094
+    ports:
+      - "9094:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:29094 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  # One-shot: crea los tópicos de datos (3 particiones x 3 réplicas) y el Dead Letter Topic.
+  kafka-init:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      kafka1:
+        condition: service_healthy
+      kafka2:
+        condition: service_healthy
+      kafka3:
+        condition: service_healthy
+    volumes:
+      - ../apps/kafka/create-topics.sh:/create-topics.sh:ro
+    entrypoint: ["/bin/bash", "/create-topics.sh"]
+    environment:
+      BOOTSTRAP_SERVERS: kafka1:29092
+    networks: [kafka-net]
+    restart: "no"
+
+  # ===================== Kafka UI =====================
+  # Consola web: brokers, tópicos (crear / configurar / borrar), mensajes,
+  # particiones, consumer groups y lag.
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    depends_on:
+      kafka1:
+        condition: service_healthy
+      kafka2:
+        condition: service_healthy
+      kafka3:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: pedidos360
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
+      KAFKA_CLUSTERS_0_READONLY: "false"
+      JAVA_OPTS: "-Xmx256m"
+    ports:
+      - "8091:8080"
+    networks: [kafka-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  zookeeper1-data:
+  zookeeper1-log:
+  zookeeper2-data:
+  zookeeper2-log:
+  zookeeper3-data:
+  zookeeper3-log:
+
+networks:
+  kafka-net:
+    driver: bridge
